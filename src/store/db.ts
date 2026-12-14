@@ -52,7 +52,24 @@ export const defaultSettings: UserSettings = {
   levelOverride: null,
   theme: 'system',
   onboardingComplete: false,
+  speechDebugLog: false,
 };
+
+// Pure helper: resolves the canonical API key from settings (prefers openRouterApiKey, falls back to apiKey)
+export function resolveApiKey(settings: UserSettings): string {
+  return (settings.openRouterApiKey || settings.apiKey || '').trim();
+}
+
+// Pure helper: normalizes settings by syncing both key fields to the same trimmed value
+export function normalizeSettings(settings: Partial<UserSettings>): Partial<UserSettings> {
+  const normalized = { ...settings };
+  if ('openRouterApiKey' in normalized || 'apiKey' in normalized) {
+    const key = resolveApiKey({ ...defaultSettings, ...normalized } as UserSettings);
+    normalized.openRouterApiKey = key;
+    normalized.apiKey = key;
+  }
+  return normalized;
+}
 
 // Settings helpers
 export async function getSettings(): Promise<UserSettings> {
@@ -66,9 +83,16 @@ export async function getSettings(): Promise<UserSettings> {
 
 export async function saveSettings(settings: Partial<UserSettings>): Promise<UserSettings> {
   const current = await getSettings();
-  const updated = { ...current, ...settings, id: 'main' };
+  const normalized = normalizeSettings(settings);
+  const updated = { ...current, ...normalized, id: 'main' };
   await db.settings.put(updated);
   return updated;
+}
+
+// Single source of truth for API key: reads from canonical settings, returns trimmed key
+export async function getApiKey(): Promise<string> {
+  const settings = await getSettings();
+  return resolveApiKey(settings);
 }
 
 // Profile helpers
@@ -297,7 +321,8 @@ export async function importAllData(json: string): Promise<void> {
     await db.levelHistory.clear();
     await db.recurringErrors.clear();
 
-    await db.settings.put({ ...data.settings, id: 'main' });
+    const normalizedSettings = normalizeSettings({ ...data.settings, id: 'main' });
+    await db.settings.put(normalizedSettings as UserSettings);
     await db.profile.put({ ...data.profile, id: 'main' });
 
     if (data.sessions?.length) {

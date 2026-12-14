@@ -327,13 +327,12 @@ export async function updateLearnerProfileFromSession(
 // Tutor service class that wraps the functions
 export const tutorService = {
   async sendMessage(text: string, sessionId?: string): Promise<TutorResponse> {
-    // This will be called with the actual API key and model from settings
-    // We need to get them from the store
-    const { db } = await import('../store/db');
-    const settings = await db.settings.get('user');
+    const { db, getSettings, getApiKey } = await import('../store/db');
+    const settings = await getSettings();
+    const apiKey = await getApiKey();
     const profile = await db.profile.get('main');
 
-    if (!settings?.apiKey) {
+    if (!apiKey) {
       throw new Error('No API key configured');
     }
 
@@ -378,7 +377,7 @@ export const tutorService = {
     };
 
     const response = await getTutorReply(
-      settings.apiKey,
+      apiKey,
       settings.model,
       profile,
       currentSession || defaultSession,
@@ -392,10 +391,11 @@ export const tutorService = {
   },
 
   async startLevelTest(): Promise<TutorResponse> {
-    const { db } = await import('../store/db');
-    const settings = await db.settings.get('user');
+    const { getSettings, getApiKey } = await import('../store/db');
+    const settings = await getSettings();
+    const apiKey = await getApiKey();
 
-    if (!settings?.apiKey) {
+    if (!apiKey) {
       throw new Error('No API key configured');
     }
 
@@ -405,7 +405,7 @@ Begin with a warm, simple greeting in Spanish and ask an open A1-level question.
 Use ${settings.spanishVariant === 'es-MX' ? 'Mexican' : 'Peninsular'} Spanish.
 Keep it to 1-2 sentences + 1 question.`;
 
-    const response = await callOpenRouterWithRetry(settings.apiKey, settings.model, [
+    const response = await callOpenRouterWithRetry(apiKey, settings.model, [
       { role: 'system', content: greetingPrompt },
     ], {
       temperature: 0.7,
@@ -424,10 +424,11 @@ Keep it to 1-2 sentences + 1 question.`;
   },
 
   async estimateLevel(history: string, turns: number): Promise<{ estimatedLevel: CEFRLevel; confidence: number; justification: string }> {
-    const { db } = await import('../store/db');
-    const settings = await db.settings.get('user');
+    const { getSettings, getApiKey } = await import('../store/db');
+    const settings = await getSettings();
+    const apiKey = await getApiKey();
 
-    if (!settings?.apiKey) {
+    if (!apiKey) {
       throw new Error('No API key configured');
     }
 
@@ -438,7 +439,7 @@ ${history}
 
 Respond with ONLY a JSON object: {"level": "A1|A2|B1|B2", "confidence": 0.0-1.0, "reasoning": "brief explanation in ${settings.uiLanguage}"}`;
 
-    const response = await callOpenRouterWithRetry(settings.apiKey, settings.model, [
+    const response = await callOpenRouterWithRetry(apiKey, settings.model, [
       { role: 'system', content: 'You are an expert language assessor.' },
       { role: 'user', content: prompt },
     ], {
@@ -460,13 +461,14 @@ Respond with ONLY a JSON object: {"level": "A1|A2|B1|B2", "confidence": 0.0-1.0,
   },
 
   async generateSessionSummary(messages: any[], profile: any): Promise<string> {
-    const { db } = await import('../store/db');
-    const settings = await db.settings.get('user');
+    const { getSettings, getApiKey } = await import('../store/db');
+    const settings = await getSettings();
+    const apiKey = await getApiKey();
 
-    if (!settings?.apiKey) {
-      return 'Session completed.';
+    if (!apiKey) {
+      throw new Error('No API key configured');
     }
 
-    return generateSessionSummary(settings.apiKey, settings.model, messages, profile, settings.uiLanguage);
+    return generateSessionSummary(apiKey, settings.model, messages, profile, settings.uiLanguage);
   },
 };

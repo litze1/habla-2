@@ -19,23 +19,38 @@ interface ChatPageProps {
 export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showTranscriptEditor, setShowTranscriptEditor] = useState(false);
   const [editedTranscript, setEditedTranscript] = useState('');
-  const [interimTranscript, setInterimTranscript] = useState('');
   const [selectedWord, setSelectedWord] = useState<NewWord | null>(null);
   const [showWordDetail, setShowWordDetail] = useState(false);
   const [autoPlayEnabled] = useState(true);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
+  const [sttErrorCount, setSttErrorCount] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const { settings } = useSettings();
   const { tutor } = useTutor();
   const { speaking, speak } = useSpeechOutput();
-  const { supported: sttSupported, start, stop: stopSTT } = useSpeechInput(settings.spanishVariant);
+  const speech = useSpeechInput(settings.spanishVariant, { debug: settings.speechDebugLog });
+  const { supported: sttSupported, listening: isRecording, interimTranscript, fullTranscript, error: speechError, permissionState, debugLogs } = speech;
   const { updateSession } = useStore();
+
+  // Speech recognition is the source of truth for recording / transcript.
+  // When a final transcript arrives, feed it into the editor input.
+  useEffect(() => {
+    if (fullTranscript) {
+      setInputText(fullTranscript);
+    }
+  }, [fullTranscript]);
+
+  // Count repeated STT failures so we can suggest the text fallback.
+  useEffect(() => {
+    if (speechError) {
+      setSttErrorCount(prev => prev + 1);
+    }
+  }, [speechError]);
 
   // Auto-play TTS for tutor messages
   useEffect(() => {
@@ -70,14 +85,14 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
   }, [messages, session, updateSession]);
 
   const handleSendMessage = useCallback(async () => {
-    const text = editedTranscript || inputText.trim();
+    const text = (editedTranscript || inputText).trim();
     if (!text || isProcessing) return;
 
     setIsProcessing(true);
     setShowTranscriptEditor(false);
     setEditedTranscript('');
     setInputText('');
-    setInterimTranscript('');
+    speech.clearTranscript();
 
     // Add user message
     const userMessage: ChatMessage = {
@@ -100,6 +115,7 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
         corrections: response.corrections,
         newWords: response.newWords,
         levelSignal: response.levelSignal,
+        modelUsed: response.modelUsed,
       };
       setMessages(prev => [...prev, tutorMessage]);
 
@@ -119,19 +135,17 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
     } finally {
       setIsProcessing(false);
     }
-  }, [editedTranscript, inputText, isProcessing, tutor, session?.id, autoPlayEnabled, speak, settings.ttsSpeed, locale]);
+  }, [editedTranscript, inputText, isProcessing, tutor, session?.id, autoPlayEnabled, speak, settings.ttsSpeed, locale, speech]);
 
-  const handleRecordingStart = useCallback(() => {
+  const handleRecordingStart = useCallback(async () => {
     if (!sttSupported) return;
-    start();
-    setIsRecording(true);
-    setInterimTranscript('');
-  }, [sttSupported, start]);
+    setSttErrorCount(0);
+    await speech.start();
+  }, [sttSupported, speech]);
 
-  const handleRecordingStop = useCallback(() => {
-    stopSTT();
-    setIsRecording(false);
-  }, [stopSTT]);
+  const handleRecordingStop = useCallback(async () => {
+    await speech.stop();
+  }, [speech]);
 
   const handleTranscriptSubmit = useCallback(() => {
     if (editedTranscript.trim()) {
@@ -202,10 +216,10 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
           dangerouslySetInnerHTML={{ __html: formattedContent }}
         />
         {formatCorrections(message.corrections || [])}
-        {(message as any).modelUsed && (
+        {message.modelUsed && (
           <div className="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
             <Cpu className="w-3 h-3" />
-            <span>{t(locale, 'chat.modelUsed')}: {(message as any).modelUsed}</span>
+            <span>{t(locale, 'chat.modelUsed')}: {message.modelUsed}</span>
           </div>
         )}
       </div>
@@ -329,25 +343,51 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
             </div>
           </div>
         )}
-        {isRecording && interimTranscript && (
-          <div className="px-4 py-2 bg-primary-50 dark:bg-primary-900/20 border-t border-primary-200 dark:border-primary-800 animate-pulse">
-            <p className="text-sm text-primary-700 dark:text-primary-300 flex items-center gap-2">
-              <Mic className="w-4 h-4" />
-              {interimTranscript}
-            </p>
-          </div>
-        )}
-
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Interim Transcript */}
-      {isRecording && interimTranscript && (
+      {/* Interim Transcript + speech diagnostics */}
+      {isRecording && (
         <div className="px-4 py-2 bg-primary-50 dark:bg-primary-900/20 border-t border-primary-200 dark:border-primary-800 animate-pulse">
           <p className="text-sm text-primary-700 dark:text-primary-300 flex items-center gap-2">
-            <Mic className="w-4 h-4" />
-            {interimTranscript}
+            <Mic className="w-4 h-4 shrink-0" />
+            <span className="truncate">{fullTranscript || interimTranscript || t(locale, 'chat.listening')}</span>
           </p>
+        </div>
+      )}
+
+      {speechError && (
+        <div className="px-4 py-2 bg-red-50 dark:bg-red-900/20 border-t border-red-200 dark:border-red-800">
+          <p className="text-sm text-red-700 dark:text-red-300">
+            {t(locale, 'chat.errors.sttError')}{speechError.message}
+            {speechError.code === 'not-allowed' && ` — ${t(locale, 'chat.errors.micPermissionHint')}`}
+          </p>
+          {speechError.hint && (
+            <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{speechError.hint}</p>
+          )}
+          {sttErrorCount >= 3 && (
+            <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{t(locale, 'chat.errors.sttFallbackNotice')}</p>
+          )}
+          {permissionState === 'denied' && (
+            <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{t(locale, 'chat.errors.micDenied')} {t(locale, 'chat.errors.micPermissionHint')}</p>
+          )}
+        </div>
+      )}
+
+      {settings.speechDebugLog && debugLogs.length > 0 && (
+        <div className="px-4 py-2 bg-gray-900 text-gray-200 border-t border-gray-700 max-h-40 overflow-y-auto">
+          <p className="text-[11px] font-semibold text-gray-400 mb-1">STT Debug</p>
+          <ul className="space-y-0.5 font-mono text-[11px]">
+            {debugLogs.slice(-20).map((evt, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="text-gray-500 shrink-0">{new Date(evt.timestamp).toLocaleTimeString(locale, { hour12: false })}</span>
+                <span className="text-primary-300 shrink-0">{evt.event}</span>
+                <span className="truncate text-gray-300">
+                  {evt.data ? (typeof evt.data === 'string' ? evt.data : JSON.stringify(evt.data)) : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSettings } from '../hooks/useSettings';
-import { useSpeechOutput } from '../hooks/useSpeech';
+import { useSpeechOutput, useSpeechInput } from '../hooks/useSpeech';
 import { SettingsHelpIcon } from './HelpPopover';
 import { t, type Locale } from '../i18n';
 import { getModelPresets, getOpenRouterErrorExplanation, type TestConnectionResult, fetchFreeModels, type OpenRouterModel } from '../services/openrouter';
-import { Download, Upload, Trash2, AlertCircle, CheckCircle, XCircle, Search, RefreshCw } from 'lucide-react';
+import { Download, Upload, Trash2, AlertCircle, CheckCircle, XCircle, Search, RefreshCw, Mic, MicOff } from 'lucide-react';
 import type { CEFRLevel } from '../types';
 import { exportAllData, importAllData, deleteAllData } from '../store/db';
 
@@ -17,6 +17,7 @@ interface SettingsPanelProps {
 export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelProps) {
   const { settings, loading, updateSettings } = useSettings();
   const { getSpanishVoices } = useSpeechOutput();
+  const micTest = useSpeechInput(settings.spanishVariant, { debug: true });
 
   const [voices, setVoices] = useState<Array<{name: string, lang: string}>>([]);
   const [testingApi, setTestingApi] = useState(false);
@@ -419,12 +420,75 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
                 />
                 <span className="text-gray-700 dark:text-gray-300">{t(locale, 'settings.stt.autoStopLabel')}</span>
               </label>
+              <label className="flex items-center gap-3 cursor-pointer mt-3">
+                <input
+                  type="checkbox"
+                  checked={settings.speechDebugLog}
+                  onChange={(e) => updateSettings({ speechDebugLog: e.target.checked })}
+                  className="w-5 h-5 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                />
+                <span className="text-gray-700 dark:text-gray-300">{t(locale, 'settings.stt.debugLogLabel')}</span>
+              </label>
+              <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{t(locale, 'settings.stt.debugLogHelp')}</p>
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{t(locale, 'settings.stt.help')}</p>
               {!('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) && (
                 <div className="mt-3 p-3 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg">
                   <p className="text-sm text-amber-800 dark:text-amber-200">{t(locale, 'settings.stt.notSupported')}</p>
                 </div>
               )}
+
+              {/* Microphone test */}
+              <div className="mt-4 p-3 border border-gray-200 dark:border-gray-700 rounded-lg space-y-2">
+                <p className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                  <Mic className="w-4 h-4" />
+                  {t(locale, 'settings.stt.label')}
+                  <span className="text-xs text-gray-400 font-normal">
+                    {micTest.permissionState === 'granted' ? '✓' : micTest.permissionState === 'denied' ? '✗' : '·'} {micTest.permissionState}
+                  </span>
+                </p>
+                <button
+                  onClick={() => (micTest.listening ? micTest.stop() : micTest.start())}
+                  disabled={!micTest.supported}
+                  className={`w-full px-4 py-2.5 rounded-lg font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 ${
+                    micTest.listening
+                      ? 'bg-red-500 text-white hover:bg-red-600'
+                      : 'bg-primary-500 text-white hover:bg-primary-600'
+                  }`}
+                >
+                  {micTest.listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  {micTest.listening ? t(locale, 'settings.stt.micTestRunning') : t(locale, 'settings.stt.micTestBtn')}
+                </button>
+                {(micTest.fullTranscript || micTest.interimTranscript) && (
+                  <p className="text-sm text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 rounded-lg px-3 py-2">
+                    {micTest.fullTranscript}
+                    {micTest.interimTranscript && <span className="text-gray-400"> {micTest.interimTranscript}</span>}
+                  </p>
+                )}
+                {micTest.error && (
+                  <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
+                    <p>{t(locale, 'chat.errors.sttError')}{micTest.error.message}</p>
+                    {micTest.error.hint && <p className="text-xs mt-0.5">{micTest.error.hint}</p>}
+                    {micTest.permissionState === 'denied' && (
+                      <p className="text-xs mt-0.5">{t(locale, 'chat.errors.micDenied')} {t(locale, 'chat.errors.micPermissionHint')}</p>
+                    )}
+                  </div>
+                )}
+                {micTest.debugLogs.length > 0 && (
+                  <div className="bg-gray-900 text-gray-200 rounded-lg px-3 py-2 max-h-36 overflow-y-auto">
+                    <ul className="space-y-0.5 font-mono text-[11px]">
+                      {micTest.debugLogs.slice(-20).map((evt, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="text-gray-500 shrink-0">{new Date(evt.timestamp).toLocaleTimeString(locale, { hour12: false })}</span>
+                          <span className="text-primary-300 shrink-0">{evt.event}</span>
+                          <span className="truncate">
+                            {evt.data ? (typeof evt.data === 'string' ? evt.data : JSON.stringify(evt.data)) : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

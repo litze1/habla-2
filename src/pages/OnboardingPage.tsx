@@ -362,8 +362,11 @@ export function OnboardingPage({ locale, onComplete }: OnboardingPageProps) {
                 <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
                   <p className="text-red-700 dark:text-red-300 text-sm flex items-center gap-2">
                     <AlertCircle className="w-4 h-4" />
-                    {sttError}
+                    {sttError.message}
                   </p>
+                  {sttError.hint && (
+                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">{sttError.hint}</p>
+                  )}
                   <p className="text-xs text-red-600 dark:text-red-400 mt-2">
                     {t(locale, 'onboarding.steps.speech.errorHelp')}
                   </p>

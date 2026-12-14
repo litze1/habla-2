@@ -1,13 +1,14 @@
 // Level Test Page Component
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Target, CheckCircle, Loader2, AlertCircle,
-  MessageSquare, Brain, ArrowRight, RotateCcw, Flag
+  MessageSquare, Brain, ArrowRight, RotateCcw, Flag, Mic, MicOff
 } from 'lucide-react';
 import { t, type Locale } from '../i18n';
 import type { ChatMessage, CEFRLevel } from '../types';
 import { useTutor } from '../hooks/useTutor';
-import { useSpeechOutput } from '../hooks/useSpeech';
+import { useSpeechOutput, useSpeechInput } from '../hooks/useSpeech';
+import { useSettings } from '../hooks/useSettings';
 import { useStore } from '../hooks/useStore';
 import { db } from '../store/db';
 
@@ -32,6 +33,21 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
   const { tutor, sendMessage } = useTutor();
   const { speak } = useSpeechOutput();
   const { updateProfile, createSession } = useStore();
+  const { settings } = useSettings();
+  const speech = useSpeechInput(settings.spanishVariant, { debug: settings.speechDebugLog });
+  const { supported: sttSupported, listening: isRecording, fullTranscript, error: speechError, permissionState, debugLogs } = speech;
+  const messagesRef = useRef<ChatMessage[]>([]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // Feed recognised speech into the input box
+  useEffect(() => {
+    if (fullTranscript) {
+      setInputText(fullTranscript);
+    }
+  }, [fullTranscript]);
 
   // Initialize test with first tutor message
   useEffect(() => {
@@ -54,6 +70,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
         corrections: response.corrections,
         newWords: response.newWords,
         levelSignal: response.levelSignal,
+        modelUsed: response.modelUsed,
       };
 
       setMessages([tutorMessage]);
@@ -63,7 +80,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
       speak(response.reply);
     } catch (err) {
       console.error('Level test start error:', err);
-      setError(t(locale, 'levelTest.error'));
+      setError(t(locale, 'levelTest.errors.failed') + (err instanceof Error ? ` ${err.message}` : ''));
     } finally {
       setIsProcessing(false);
     }
@@ -74,6 +91,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
     const text = inputText.trim();
     setInputText('');
+    speech.clearTranscript();
     setIsProcessing(true);
     setError(null);
 
@@ -97,6 +115,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
         corrections: response.corrections,
         newWords: response.newWords,
         levelSignal: response.levelSignal,
+        modelUsed: response.modelUsed,
       };
 
       setMessages(prev => [...prev, tutorMessage]);
@@ -112,17 +131,18 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
       }
     } catch (err) {
       console.error('Level test message error:', err);
-      setError(t(locale, 'levelTest.error'));
+      setError(t(locale, 'levelTest.errors.failed') + (err instanceof Error ? ` ${err.message}` : ''));
     } finally {
       setIsProcessing(false);
     }
-  }, [inputText, isProcessing, testComplete, currentTurn, sendMessage, speak, locale]);
+  }, [inputText, isProcessing, testComplete, currentTurn, sendMessage, speak, locale, speech]);
 
   const completeLevelTest = async (lastSignal: { estimatedLevel: CEFRLevel; confidence: number; reasoning: string }) => {
     setIsProcessing(true);
     try {
-      // Get level estimation from tutor
-      const conversationHistory = messages
+      // Get level estimation from tutor (use ref to avoid stale closure)
+      const currentMessages = messagesRef.current;
+      const conversationHistory = currentMessages
         .filter(m => m.role === 'user')
         .map(m => m.content)
         .join('\n');
@@ -141,7 +161,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
       // Create a session record for the level test
       const session = await createSession('everyday', 'A1');
-      session.messages = messages;
+      session.messages = currentMessages;
       session.endedAt = Date.now();
       session.currentLevel = response.estimatedLevel;
       session.levelAtEnd = response.estimatedLevel;
@@ -200,7 +220,12 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     });
 
     return (
-      <div className="prose prose-sm dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: content }} />
+      <div className="space-y-2">
+        <div className="prose prose-sm dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: content }} />
+        {message.modelUsed && (
+          <p className="text-xs text-gray-400 dark:text-gray-500">{t(locale, 'chat.modelUsed')}: {message.modelUsed}</p>
+        )}
+      </div>
     );
   };
 
@@ -410,10 +435,61 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
         </div>
       )}
 
+      {/* Speech diagnostics */}
+      {speechError && (
+        <div className="px-4 py-2 bg-red-50 dark:bg-red-900/20 border-t border-red-200 dark:border-red-800">
+          <p className="text-sm text-red-700 dark:text-red-300">
+            {t(locale, 'chat.errors.sttError')}{speechError.message}
+            {speechError.code === 'not-allowed' && ` — ${t(locale, 'chat.errors.micPermissionHint')}`}
+          </p>
+          {speechError.hint && (
+            <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{speechError.hint}</p>
+          )}
+          {permissionState === 'denied' && (
+            <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{t(locale, 'chat.errors.micDenied')} {t(locale, 'chat.errors.micPermissionHint')}</p>
+          )}
+        </div>
+      )}
+
+      {settings.speechDebugLog && debugLogs.length > 0 && (
+        <div className="px-4 py-2 bg-gray-900 text-gray-200 border-t border-gray-700 max-h-40 overflow-y-auto">
+          <p className="text-[11px] font-semibold text-gray-400 mb-1">STT Debug</p>
+          <ul className="space-y-0.5 font-mono text-[11px]">
+            {debugLogs.slice(-20).map((evt, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="text-gray-500 shrink-0">{new Date(evt.timestamp).toLocaleTimeString(locale, { hour12: false })}</span>
+                <span className="text-primary-300 shrink-0">{evt.event}</span>
+                <span className="truncate text-gray-300">
+                  {evt.data ? (typeof evt.data === 'string' ? evt.data : JSON.stringify(evt.data)) : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Input Area */}
       {!testComplete && !showResult && (
         <div className="px-4 py-3 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700">
+          {isRecording && (
+            <p className="text-sm text-primary-700 dark:text-primary-300 flex items-center gap-2 mb-2 animate-pulse">
+              <Mic className="w-4 h-4 shrink-0" />
+              <span className="truncate">{fullTranscript || t(locale, 'chat.listening')}</span>
+            </p>
+          )}
           <div className="flex items-end gap-2">
+            <button
+              onClick={() => (isRecording ? speech.stop() : speech.start())}
+              disabled={!sttSupported || isProcessing}
+              className={`p-3 rounded-xl flex-shrink-0 transition-all ${
+                isRecording
+                  ? 'bg-red-500 text-white animate-pulse'
+                  : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'
+              } disabled:opacity-50`}
+              aria-label={isRecording ? t(locale, 'chat.tapToStop') : t(locale, 'chat.tapToSpeak')}
+            >
+              {isRecording ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+            </button>
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
@@ -423,7 +499,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
                   handleSendMessage();
                 }
               }}
-              placeholder={t(locale, 'levelTest.placeholder')}
+              placeholder={isRecording ? t(locale, 'chat.speaking') : t(locale, 'levelTest.placeholder')}
               className="flex-1 px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-none min-h-[48px] max-h-32"
               rows={1}
               disabled={isProcessing}
@@ -438,9 +514,15 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
               <ArrowRight className="w-6 h-6" />
             </button>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-center">
-            {t(locale, 'levelTest.hint')}
-          </p>
+          {!sttSupported ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-center">
+              {t(locale, 'chat.sttUnsupported')}
+            </p>
+          ) : (
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-center">
+              {t(locale, 'levelTest.hint')}
+            </p>
+          )}
         </div>
       )}
     </div>

@@ -22,6 +22,7 @@ export interface UserSettings {
   levelOverride: CEFRLevel | null;
   theme: 'light' | 'dark' | 'system';
   onboardingComplete: boolean;
+  speechDebugLog: boolean;
 }
 
 export interface Message {
@@ -34,6 +35,7 @@ export interface Message {
   levelSignal?: LevelSignal;
   nextHint?: string;
   audioUrl?: string;
+  modelUsed?: string; // Actual model from OpenRouter response (assistant messages)
 }
 
 /** Alias for ChatPage compatibility */

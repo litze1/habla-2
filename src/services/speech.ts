@@ -6,8 +6,10 @@ export interface SpeechInput {
   onResult(callback: (transcript: string, isFinal: boolean, confidence: number) => void): void;
   onError(callback: (error: SpeechError) => void): void;
   onEnd(callback: () => void): void;
+  onDebug(callback: (event: SpeechDebugEvent) => void): void;
   isListening(): boolean;
   getSupportedLanguages(): string[];
+  setLanguage(lang: string): void;
 }
 
 export interface SpeechOutput {
@@ -32,6 +34,13 @@ export interface SpeechOptions {
 export interface SpeechError {
   code: string;
   message: string;
+  hint?: string;
+}
+
+export interface SpeechDebugEvent {
+  event: string;
+  timestamp: number;
+  data?: any;
 }
 
 export interface VoiceOption {
@@ -48,12 +57,26 @@ export class BrowserSpeechInput implements SpeechInput {
   private resultCallback: ((transcript: string, isFinal: boolean, confidence: number) => void) | null = null;
   private errorCallback: ((error: SpeechError) => void) | null = null;
   private endCallback: (() => void) | null = null;
+  private debugCallback: ((event: SpeechDebugEvent) => void) | null = null;
   private listening = false;
+  private wantListening = false;
+  private restartAttempts = 0;
+  private maxRestartAttempts = 5;
   private lang = 'es-MX';
 
   constructor(lang?: string) {
     if (lang) this.lang = lang;
     this.initRecognition();
+  }
+
+  private emitDebug(event: string, data?: any): void {
+    if (this.debugCallback) {
+      this.debugCallback({
+        event,
+        timestamp: Date.now(),
+        data,
+      });
+    }
   }
 
   private initRecognition(): void {
@@ -66,88 +89,166 @@ export class BrowserSpeechInput implements SpeechInput {
 
     this.recognition = new SpeechRecognition();
     this.recognition.lang = this.lang;
-    this.recognition.continuous = true;
+    this.recognition.continuous = false; // continuous=false per requirements for reliable Mobile Chrome events
     this.recognition.interimResults = true;
     this.recognition.maxAlternatives = 1;
 
-    this.recognition.onresult = (event: any) => {
-      let finalTranscript = '';
-      let interimTranscript = '';
-      let confidence = 0;
+    // Register all standard SpeechRecognition events for diagnostics
+    this.recognition.onstart = () => {
+      this.listening = true;
+      this.emitDebug('start', { lang: this.lang });
+    };
 
+    this.recognition.onaudiostart = () => {
+      this.emitDebug('audiostart');
+    };
+
+    this.recognition.onsoundstart = () => {
+      this.emitDebug('soundstart');
+    };
+
+    this.recognition.onspeechstart = () => {
+      this.emitDebug('speechstart');
+    };
+
+    this.recognition.onresult = (event: any) => {
+      this.restartAttempts = 0; // Reset restart counter on successful audio result
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         const transcript = result[0].transcript;
-        confidence = result[0].confidence || 0;
+        const confidence = result[0].confidence || 0;
+        const isFinal = result.isFinal;
 
-        if (result.isFinal) {
-          finalTranscript += transcript;
-        } else {
-          interimTranscript += transcript;
-        }
-      }
+        this.emitDebug('result', {
+          resultIndex: i,
+          transcript,
+          isFinal,
+          confidence,
+        });
 
-      if (this.resultCallback) {
-        if (finalTranscript) {
-          this.resultCallback(finalTranscript, true, confidence);
-        } else if (interimTranscript) {
-          this.resultCallback(interimTranscript, false, confidence);
+        if (this.resultCallback) {
+          this.resultCallback(transcript, isFinal, confidence);
         }
       }
     };
 
+    this.recognition.onnomatch = () => {
+      this.emitDebug('nomatch');
+    };
+
     this.recognition.onerror = (event: any) => {
+      const errCode = event.error || 'unknown';
+      const errMsg = this.getErrorMessage(errCode);
+      const errHint = this.getErrorHint(errCode);
+
+      this.emitDebug('error', {
+        code: errCode,
+        message: event.message || errMsg,
+      });
+
+      // Stop auto-restart on fatal errors
+      if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(errCode)) {
+        this.wantListening = false;
+      }
+
       if (this.errorCallback) {
         this.errorCallback({
-          code: event.error,
-          message: this.getErrorMessage(event.error),
+          code: errCode,
+          message: errMsg,
+          hint: errHint,
         });
       }
     };
 
+    this.recognition.onspeechend = () => {
+      this.emitDebug('speechend');
+    };
+
+    this.recognition.onsoundend = () => {
+      this.emitDebug('soundend');
+    };
+
+    this.recognition.onaudioend = () => {
+      this.emitDebug('audioend');
+    };
+
     this.recognition.onend = () => {
       this.listening = false;
+      this.emitDebug('end', { wantListening: this.wantListening, restartAttempts: this.restartAttempts });
+
+      // Clean auto-restart on Android Chrome if recognition ended but user didn't press stop
+      if (this.wantListening && this.restartAttempts < this.maxRestartAttempts) {
+        this.restartAttempts++;
+        setTimeout(() => {
+          if (this.wantListening && !this.listening) {
+            this.emitDebug('restarting', { attempt: this.restartAttempts });
+            try {
+              this.recognition.start();
+            } catch (e) {
+              this.emitDebug('restart_error', { error: (e as Error).message });
+              this.listening = false;
+              this.wantListening = false;
+              if (this.endCallback) this.endCallback();
+            }
+          }
+        }, 150);
+        return;
+      }
+
+      this.wantListening = false;
       if (this.endCallback) {
         this.endCallback();
       }
-    };
-
-    this.recognition.onstart = () => {
-      this.listening = true;
     };
   }
 
   private getErrorMessage(error: string): string {
     const messages: Record<string, string> = {
       'no-speech': 'Keine Sprache erkannt',
-      'aborted': 'Abgebrochen',
+      'aborted': 'Erkennung abgebrochen',
       'audio-capture': 'Kein Mikrofon gefunden',
-      'network': 'Netzwerkfehler',
+      'network': 'Netzwerkfehler bei Spracherkennung',
       'not-allowed': 'Mikrofon-Zugriff verweigert',
-      'service-not-allowed': 'Dienst nicht erlaubt',
-      'bad-grammar': 'Grammatikfehler',
+      'service-not-allowed': 'Sprachdienst im Browser nicht erlaubt',
+      'bad-grammar': 'Grammatikfehler im Format',
       'language-not-supported': 'Sprache nicht unterstützt',
     };
     return messages[error] || `Spracherkennungsfehler: ${error}`;
   }
 
+  private getErrorHint(error: string): string {
+    const hints: Record<string, string> = {
+      'not-allowed': 'Bitte erlaube die Mikrofon-Berechtigung in den Browser-Einstellungen (Schloss-Symbol neben der URL) und lade die Seite neu.',
+      'service-not-allowed': 'Chrome benötigt eine aktive Internetverbindung für die Spracherkennung.',
+      'no-speech': 'Sprich etwas lauter oder deutlicher ins Mikrofon.',
+      'audio-capture': 'Stelle sicher, dass ein funktionsfähiges Mikrofon angeschlossen und freigegeben ist.',
+      'network': 'Prüfe deine Internetverbindung. Chrome-Spracherkennung sendet Audio an Google-Server.',
+      'language-not-supported': 'Wähle in den Einstellungen eine andere Spanisch-Variante.',
+    };
+    return hints[error] || 'Versuche es erneut oder nutze die Texteingabe.';
+  }
+
   async start(): Promise<void> {
     if (!this.recognition) {
-      throw new Error('SpeechRecognition not available in this browser');
+      throw new Error('SpeechRecognition nicht verfügbar in diesem Browser');
     }
+
+    this.wantListening = true;
+    this.restartAttempts = 0;
 
     try {
       this.recognition.start();
     } catch (e) {
       if ((e as Error).message.includes('already started')) {
-        // Already listening, ignore
         return;
       }
+      this.wantListening = false;
       throw e;
     }
   }
 
   async stop(): Promise<void> {
+    this.wantListening = false;
     if (this.recognition && this.listening) {
       this.recognition.stop();
     }
@@ -165,12 +266,15 @@ export class BrowserSpeechInput implements SpeechInput {
     this.endCallback = callback;
   }
 
+  onDebug(callback: (event: SpeechDebugEvent) => void): void {
+    this.debugCallback = callback;
+  }
+
   isListening(): boolean {
     return this.listening;
   }
 
   getSupportedLanguages(): string[] {
-    // Common language codes for speech recognition
     return [
       'es-MX', 'es-ES', 'es-US', 'es-AR', 'es-CO',
       'en-US', 'en-GB', 'de-DE', 'fr-FR', 'it-IT', 'pt-BR'
