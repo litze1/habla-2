@@ -172,6 +172,7 @@ export async function getTutorReply(
 
   return {
     reply: parsed.reply,
+    modelUsed: response.model, // Actual model used from OpenRouter response
     corrections: parsed.corrections.map((c) => ({
       id: crypto.randomUUID(),
       original: c.original,

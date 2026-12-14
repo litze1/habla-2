@@ -68,6 +68,11 @@ export const de = {
       customPlaceholder: 'z.B. openai/gpt-4o-mini',
       freeTag: 'Kostenlos',
       recommended: 'Empfohlen',
+      fetchFree: 'Kostenlose Modelle laden...',
+      fetchFreeError: 'Fehler beim Laden der kostenlosen Modelle',
+      searchPlaceholder: 'Modelle suchen...',
+      freeModelsLabel: 'Alle kostenlosen Modelle',
+      openRouterFreeHelp: 'openrouter/free wählt bei jeder Anfrage zufällig ein kostenloses Modell aus. Für konsistente Qualität wähle ein festes Modell.',
     },
     uiLanguage: {
       label: 'App-Sprache',
@@ -179,6 +184,7 @@ export const de = {
       micDenied: 'Mikrofon Zugriff verweigert.',
       noSpeech: 'Keine Sprache erkannt. Versuche lauter zu sprechen.',
     },
+    modelUsed: 'Modell',
   },
 
   // Progress screens

@@ -1,6 +1,6 @@
 // Chat Page Component
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, Mic, MicOff, Volume2, Copy, MessageSquare, X } from 'lucide-react';
+import { Send, Mic, MicOff, Volume2, Copy, MessageSquare, X, Cpu } from 'lucide-react';
 import { t, type Locale } from '../i18n';
 import type { Message as ChatMessage, Correction, NewWord, Session } from '../types';
 import { useSpeechInput } from '../hooks/useSpeech';
@@ -202,6 +202,12 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
           dangerouslySetInnerHTML={{ __html: formattedContent }}
         />
         {formatCorrections(message.corrections || [])}
+        {(message as any).modelUsed && (
+          <div className="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+            <Cpu className="w-3 h-3" />
+            <span>{t(locale, 'chat.modelUsed')}: {(message as any).modelUsed}</span>
+          </div>
+        )}
       </div>
     );
   };

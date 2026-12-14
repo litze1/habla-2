@@ -263,7 +263,8 @@ export function parseTutorResponse(content: string): ParsedTutorResponse {
 
 // Model presets
 export const MODEL_PRESETS = [
-  { id: 'google/gemma-2-9b-it:free', name: 'Gemma 2 9B (Free)', free: true, recommended: true },
+  { id: 'openrouter/free', name: 'OpenRouter Auto (Free)', free: true, recommended: true },
+  { id: 'google/gemma-2-9b-it:free', name: 'Gemma 2 9B (Free)', free: true, recommended: false },
   { id: 'meta-llama/llama-3.1-8b-instruct:free', name: 'Llama 3.1 8B (Free)', free: true, recommended: false },
   { id: 'microsoft/phi-3-mini-128k-instruct:free', name: 'Phi-3 Mini (Free)', free: true, recommended: false },
   { id: 'qwen/qwen-2.5-7b-instruct:free', name: 'Qwen 2.5 7B (Free)', free: true, recommended: false },
@@ -279,12 +280,72 @@ export function getModelPresets(): ModelPreset[] {
 }
 
 export function getDefaultModel(): string {
-  return 'google/gemma-2-9b-it:free';
+  return 'openrouter/free';
 }
 
 export interface TestConnectionResult {
   success: boolean;
   error?: OpenRouterError;
+}
+
+// Fetch free models from OpenRouter API
+export interface OpenRouterModel {
+  id: string;
+  name: string;
+  pricing: {
+    prompt: string;
+    completion: string;
+  };
+  context_length: number;
+  architecture: {
+    modality: string;
+    tokenizer: string;
+    instruct_type?: string;
+  };
+  top_provider?: {
+    max_completion_tokens?: number;
+    is_moderated: boolean;
+  };
+  per_request_limits?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+  };
+}
+
+export async function fetchFreeModels(): Promise<OpenRouterModel[]> {
+  try {
+    const response = await fetch('https://openrouter.ai/api/v1/models', {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'HTTP-Referer': window.location.origin,
+        'X-Title': 'Habla Spanish Tutor',
+      },
+    });
+
+    if (!response.ok) {
+      console.warn('Failed to fetch models from OpenRouter:', response.status);
+      return [];
+    }
+
+    const data = await response.json();
+    const models = data.data || [];
+
+    // Filter for free models (pricing.prompt === "0" and pricing.completion === "0")
+    const freeModels = models.filter((model: OpenRouterModel) => {
+      const promptPrice = parseFloat(model.pricing?.prompt || '0');
+      const completionPrice = parseFloat(model.pricing?.completion || '0');
+      return promptPrice === 0 && completionPrice === 0;
+    });
+
+    // Sort by name
+    freeModels.sort((a: OpenRouterModel, b: OpenRouterModel) => a.name.localeCompare(b.name));
+
+    return freeModels;
+  } catch (error) {
+    console.error('Error fetching free models:', error);
+    return [];
+  }
 }
 
 export async function testConnection(apiKey: string, model: string): Promise<TestConnectionResult> {

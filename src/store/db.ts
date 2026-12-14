@@ -41,7 +41,7 @@ export const defaultSettings: UserSettings = {
   id: 'main',
   openRouterApiKey: '',
   apiKey: '',
-  model: 'google/gemma-2-9b-it:free',
+  model: 'openrouter/free',
   uiLanguage: 'de',
   correctionLanguage: 'de',
   spanishVariant: 'es-MX',

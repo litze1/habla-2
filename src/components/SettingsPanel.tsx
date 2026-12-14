@@ -1,11 +1,10 @@
-// Settings Panel Component
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSettings } from '../hooks/useSettings';
 import { useSpeechOutput } from '../hooks/useSpeech';
 import { SettingsHelpIcon } from './HelpPopover';
 import { t, type Locale } from '../i18n';
-import { getModelPresets, getOpenRouterErrorExplanation, type TestConnectionResult } from '../services/openrouter';
-import { Download, Upload, Trash2, AlertCircle, CheckCircle, XCircle } from 'lucide-react';
+import { getModelPresets, getOpenRouterErrorExplanation, type TestConnectionResult, fetchFreeModels, type OpenRouterModel } from '../services/openrouter';
+import { Download, Upload, Trash2, AlertCircle, CheckCircle, XCircle, Search, RefreshCw } from 'lucide-react';
 import type { CEFRLevel } from '../types';
 import { exportAllData, importAllData, deleteAllData } from '../store/db';
 
@@ -31,6 +30,26 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
   const [deleting, setDeleting] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [activeSection, setActiveSection] = useState<'api' | 'speech' | 'tutor' | 'app' | 'data'>('api');
+  const [freeModels, setFreeModels] = useState<OpenRouterModel[]>([]);
+  const [loadingFreeModels, setLoadingFreeModels] = useState(false);
+  const [modelSearch, setModelSearch] = useState('');
+
+  const loadFreeModels = useCallback(async () => {
+    setLoadingFreeModels(true);
+    try {
+      const models = await fetchFreeModels();
+      setFreeModels(models);
+    } catch (error) {
+      console.error('Failed to load free models:', error);
+    } finally {
+      setLoadingFreeModels(false);
+    }
+  }, []);
+
+  // Load free models on first render
+  useEffect(() => {
+    loadFreeModels();
+  }, [loadFreeModels]);
 
   // Load voices
   useEffect(() => {
@@ -241,6 +260,36 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
                 {t(locale, 'settings.model.label')}
                 <SettingsHelpIcon helpKey="model" locale={locale} />
               </label>
+
+              {/* Search input for free models */}
+              {(loadingFreeModels || freeModels.length > 0) && (
+                <div className="relative mb-2">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <input
+                    type="text"
+                    value={modelSearch}
+                    onChange={(e) => setModelSearch(e.target.value)}
+                    placeholder={t(locale, 'settings.model.searchPlaceholder')}
+                    className="w-full px-4 py-3 pl-10 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  />
+                  {loadingFreeModels && (
+                    <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-xs text-gray-500">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      {t(locale, 'settings.model.fetchFree')}
+                    </div>
+                  )}
+                  {!loadingFreeModels && freeModels.length > 0 && (
+                    <button
+                      onClick={loadFreeModels}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                      title={t(locale, 'app.refresh')}
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <select
                 value={showCustomModel ? 'custom' : settings.model}
                 onChange={(e) => {
@@ -260,6 +309,20 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
                     </option>
                   ))}
                 </optgroup>
+                {freeModels.length > 0 && (
+                  <optgroup label={t(locale, 'settings.model.freeModelsLabel')}>
+                    {freeModels
+                      .filter(model =>
+                        model.name.toLowerCase().includes(modelSearch.toLowerCase()) ||
+                        model.id.toLowerCase().includes(modelSearch.toLowerCase())
+                      )
+                      .map(model => (
+                        <option key={model.id} value={model.id}>
+                          {model.name} ({t(locale, 'settings.model.freeTag')})
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
                 <option value="custom">{t(locale, 'settings.model.custom')}</option>
               </select>
               {showCustomModel && (
@@ -286,6 +349,7 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
                 </div>
               )}
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{t(locale, 'settings.model.help')}</p>
+              <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">{t(locale, 'settings.model.openRouterFreeHelp')}</p>
             </div>
           </div>
         )}

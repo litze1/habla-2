@@ -68,6 +68,11 @@ export const es = {
       customPlaceholder: 'ej. openai/gpt-4o-mini',
       freeTag: 'Gratis',
       recommended: 'Recomendado',
+      fetchFree: 'Cargando modelos gratis...',
+      fetchFreeError: 'Error al cargar modelos gratis',
+      searchPlaceholder: 'Buscar modelos...',
+      freeModelsLabel: 'Todos los modelos gratis',
+      openRouterFreeHelp: 'openrouter/free elige un modelo gratis aleatorio en cada petición. Para calidad consistente elige un modelo fijo.',
     },
     uiLanguage: {
       label: 'Idioma de la app',
@@ -179,6 +184,7 @@ export const es = {
       micDenied: 'Acceso al micrófono denegado.',
       noSpeech: 'No se detectó voz. Intenta hablar más fuerte.',
     },
+    modelUsed: 'Modelo',
   },
 
   // Progress screens

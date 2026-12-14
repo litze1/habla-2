@@ -135,6 +135,7 @@ export interface LevelTestResult {
 
 export interface TutorResponse {
   reply: string;
+  modelUsed?: string; // Actual model used from OpenRouter response
   corrections: Correction[];
   newWords: NewWord[];
   levelSignal: LevelSignal;
@@ -156,6 +157,7 @@ export interface OpenRouterRequest {
 
 export interface OpenRouterResponse {
   id: string;
+  model: string;
   choices: Array<{
     message: OpenRouterMessage;
     finish_reason: string;
