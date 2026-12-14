@@ -9,6 +9,7 @@ import { useSettings } from '../hooks/useSettings';
 import { useSpeechInput } from '../hooks/useSpeech';
 import { useSpeechOutput } from '../hooks/useSpeech';
 import { SettingsHelpIcon } from '../components/HelpPopover';
+import { getOpenRouterErrorExplanation } from '../services/openrouter';
 
 interface OnboardingPageProps {
   locale: Locale;
@@ -65,9 +66,11 @@ export function OnboardingPage({ locale, onComplete }: OnboardingPageProps) {
     setApiError(null);
 
     try {
-      const success = await testConnection(apiKey);
-      setApiKeyValid(success);
-      if (!success) {
+      const result = await testConnection(apiKey);
+      setApiKeyValid(result.success);
+      if (!result.success && result.error) {
+        setApiError(getOpenRouterErrorExplanation(result.error));
+      } else if (!result.success) {
         setApiError(t(locale, 'onboarding.api.testFailed'));
       }
     } catch (err) {

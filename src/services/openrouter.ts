@@ -32,22 +32,87 @@ export type ParsedTutorResponse = z.infer<typeof TutorResponseSchema>;
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
+export interface OpenRouterErrorDetails {
+  statusCode: number;
+  errorCode?: string;
+  errorMessage?: string;
+  isRateLimited: boolean;
+  retryAfter?: number;
+}
+
 export class OpenRouterError extends Error {
   statusCode: number;
   isRateLimited: boolean;
   retryAfter?: number;
+  errorCode?: string;
+  errorMessage?: string;
 
   constructor(
     message: string,
     statusCode: number,
     isRateLimited: boolean = false,
-    retryAfter?: number
+    retryAfter?: number,
+    errorCode?: string,
+    errorMessage?: string
   ) {
     super(message);
     this.name = 'OpenRouterError';
     this.statusCode = statusCode;
     this.isRateLimited = isRateLimited;
     this.retryAfter = retryAfter;
+    this.errorCode = errorCode;
+    this.errorMessage = errorMessage;
+  }
+
+  toDetails(): OpenRouterErrorDetails {
+    return {
+      statusCode: this.statusCode,
+      errorCode: this.errorCode,
+      errorMessage: this.errorMessage,
+      isRateLimited: this.isRateLimited,
+      retryAfter: this.retryAfter,
+    };
+  }
+}
+
+// Map OpenRouter errors to user-friendly German explanations
+export function getOpenRouterErrorExplanation(error: OpenRouterError): string {
+  const { statusCode, errorCode, errorMessage } = error;
+
+  // Network/CORS errors (no status code or 0)
+  if (!statusCode || statusCode === 0) {
+    return 'Netzwerkfehler: Keine Verbindung zu OpenRouter möglich. Prüfe deine Internetverbindung oder versuche es später erneut.';
+  }
+
+  switch (statusCode) {
+    case 401:
+      return 'Ungültiger API-Schlüssel: Der OpenRouter API-Key ist falsch oder abgelaufen. Bitte prüfe deinen Key auf openrouter.ai/keys und erstelle ggf. einen neuen.';
+    case 402:
+      return 'Keine Credits: Dein OpenRouter-Konto hat kein Guthaben mehr. Lade dein Konto auf openrouter.ai auf oder nutze ein kostenloses Modell (mit :free).';
+    case 404:
+      if (errorCode === 'model_not_found' || errorMessage?.includes('model')) {
+        return 'Modell nicht gefunden: Das gewählte Modell existiert nicht oder ist nicht verfügbar. Wähle ein anderes Modell in den Einstellungen.';
+      }
+      if (errorMessage?.includes('privacy') || errorMessage?.includes('policy')) {
+        return 'Datenschutz-Richtlinie: Du musst den OpenRouter-Nutzungsbedingungen zustimmen. Melde dich auf openrouter.ai an und akzeptiere die Bedingungen.';
+      }
+      return 'Nicht gefunden: Die angeforderte Ressource wurde nicht gefunden. Prüfe das Modell und versuche es erneut.';
+    case 429:
+      const retryInfo = error.retryAfter ? ` Warte ca. ${error.retryAfter} Sekunden.` : '';
+      return `Rate Limit erreicht: Zu viele Anfragen in kurzer Zeit.${retryInfo} Kostenlose Modelle haben strenge Limits (~20 Anfragen/Min, ~50/Tag).`;
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+      return 'Serverfehler bei OpenRouter: Der Dienst ist vorübergehend nicht verfügbar. Versuche es in wenigen Minuten erneut.';
+    default:
+      if (statusCode >= 400 && statusCode < 500) {
+        return `Client-Fehler (${statusCode}): ${errorMessage || 'Ungültige Anfrage.'} Prüfe deinen API-Key und die Modell-Auswahl.`;
+      }
+      if (statusCode >= 500) {
+        return `Server-Fehler (${statusCode}): OpenRouter hat einen internen Fehler. Versuche es später erneut.`;
+      }
+      return `Fehler (${statusCode}): ${errorMessage || 'Unbekannter Fehler.'}`;
   }
 }
 
@@ -62,6 +127,9 @@ export async function callOpenRouter(
   } = {}
 ): Promise<OpenRouterResponse> {
   const { temperature = 0.7, maxTokens = 1000, responseFormat = 'text' } = options;
+
+  // Trim API key to handle accidental whitespace
+  const trimmedApiKey = apiKey.trim();
 
   const requestBody: OpenRouterRequest = {
     model,
@@ -78,7 +146,7 @@ export async function callOpenRouter(
   const response = await fetch(OPENROUTER_BASE_URL, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${apiKey}`,
+      'Authorization': `Bearer ${trimmedApiKey}`,
       'Content-Type': 'application/json',
       'HTTP-Referer': window.location.origin,
       'X-Title': 'Habla Spanish Tutor',
@@ -93,11 +161,17 @@ export async function callOpenRouter(
       ? parseInt(response.headers.get('Retry-After')!, 10)
       : undefined;
 
+    // Extract error code and message from OpenRouter response
+    const errorCode = errorData.error?.code;
+    const errorMessage = errorData.error?.message;
+
     throw new OpenRouterError(
-      errorData.error?.message || `API Error: ${response.status}`,
+      errorMessage || `API Error: ${response.status}`,
       response.status,
       isRateLimited,
-      retryAfter
+      retryAfter,
+      errorCode,
+      errorMessage
     );
   }
 
@@ -208,12 +282,24 @@ export function getDefaultModel(): string {
   return 'google/gemma-2-9b-it:free';
 }
 
-export async function testConnection(apiKey: string, model: string): Promise<boolean> {
+export interface TestConnectionResult {
+  success: boolean;
+  error?: OpenRouterError;
+}
+
+export async function testConnection(apiKey: string, model: string): Promise<TestConnectionResult> {
+  // Trim API key to handle accidental whitespace
+  const trimmedApiKey = apiKey.trim();
+
+  if (!trimmedApiKey) {
+    return { success: false, error: new OpenRouterError('API Key is empty', 0, false) };
+  }
+
   try {
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${apiKey}`,
+        'Authorization': `Bearer ${trimmedApiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -222,8 +308,37 @@ export async function testConnection(apiKey: string, model: string): Promise<boo
         max_tokens: 5,
       }),
     });
-    return response.ok;
-  } catch {
-    return false;
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      const isRateLimited = response.status === 429;
+      const retryAfter = response.headers.get('Retry-After')
+        ? parseInt(response.headers.get('Retry-After')!, 10)
+        : undefined;
+      const errorCode = errorData.error?.code;
+      const errorMessage = errorData.error?.message;
+
+      const error = new OpenRouterError(
+        errorMessage || `API Error: ${response.status}`,
+        response.status,
+        isRateLimited,
+        retryAfter,
+        errorCode,
+        errorMessage
+      );
+
+      return { success: false, error };
+    }
+
+    return { success: true };
+  } catch (error) {
+    if (error instanceof OpenRouterError) {
+      return { success: false, error };
+    }
+    // Network/CORS error
+    return {
+      success: false,
+      error: new OpenRouterError('Network error', 0, false, undefined, 'network_error', 'Netzwerkfehler: Keine Verbindung möglich')
+    };
   }
 }

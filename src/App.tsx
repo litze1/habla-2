@@ -10,6 +10,7 @@ import { LevelTestPage } from './pages/LevelTestPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { t } from './i18n';
 import { getProfile } from './store/db';
+import { testConnection } from './services/openrouter';
 import type { Session, CEFRLevel } from './types';
 
 type Page = 'home' | 'chat' | 'progress' | 'levelTest' | 'onboarding';
@@ -61,24 +62,8 @@ function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const handleApiKeyTest = useCallback(async (apiKey: string, model: string): Promise<boolean> => {
-    try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: 'Test' }],
-          max_tokens: 5,
-        }),
-      });
-      return response.ok;
-    } catch {
-      return false;
-    }
+  const handleApiKeyTest = useCallback(async (apiKey: string, model: string) => {
+    return await testConnection(apiKey, model);
   }, []);
 
   const handleStartSession = useCallback((topic: Session['topic']) => {

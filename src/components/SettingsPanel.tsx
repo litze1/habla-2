@@ -4,7 +4,7 @@ import { useSettings } from '../hooks/useSettings';
 import { useSpeechOutput } from '../hooks/useSpeech';
 import { SettingsHelpIcon } from './HelpPopover';
 import { t, type Locale } from '../i18n';
-import { getModelPresets } from '../services/openrouter';
+import { getModelPresets, getOpenRouterErrorExplanation, type TestConnectionResult } from '../services/openrouter';
 import { Download, Upload, Trash2, AlertCircle, CheckCircle, XCircle } from 'lucide-react';
 import type { CEFRLevel } from '../types';
 import { exportAllData, importAllData, deleteAllData } from '../store/db';
@@ -12,7 +12,7 @@ import { exportAllData, importAllData, deleteAllData } from '../store/db';
 interface SettingsPanelProps {
   locale: Locale;
   onClose: () => void;
-  onApiKeyTest?: (apiKey: string, model: string) => Promise<boolean>;
+  onApiKeyTest?: (apiKey: string, model: string) => Promise<TestConnectionResult>;
 }
 
 export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelProps) {
@@ -52,9 +52,13 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
     setApiTestError('');
 
     try {
-      const success = await onApiKeyTest(settings.openRouterApiKey, settings.model);
-      setApiTestResult(success ? 'success' : 'error');
-      if (!success) setApiTestError(t(locale, 'settings.apiKey.error') + ' Connection failed');
+      const result: TestConnectionResult = await onApiKeyTest(settings.openRouterApiKey, settings.model);
+      setApiTestResult(result.success ? 'success' : 'error');
+      if (!result.success && result.error) {
+        setApiTestError(getOpenRouterErrorExplanation(result.error));
+      } else if (!result.success) {
+        setApiTestError(t(locale, 'settings.apiKey.error') + ' Connection failed');
+      }
     } catch (error) {
       setApiTestResult('error');
       setApiTestError(t(locale, 'settings.apiKey.error') + (error instanceof Error ? error.message : ' Unknown error'));
