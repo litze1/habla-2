@@ -1,8 +1,8 @@
 // Chat Page Component
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, Mic, MicOff, Volume2, Copy, MessageSquare, X, Cpu } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { Send, Mic, MicOff, Volume2, Copy, MessageSquare, X, Cpu, Lightbulb, Target, TrendingUp, AlertTriangle } from 'lucide-react';
 import { t, type Locale } from '../i18n';
-import type { Message as ChatMessage, Correction, NewWord, Session } from '../types';
+import type { Message as ChatMessage, Correction, NewWord, Session, CEFRLevel } from '../types';
 import { useSpeechInput } from '../hooks/useSpeech';
 import { useSpeechOutput } from '../hooks/useSpeech';
 import { useTutor } from '../hooks/useTutor';
@@ -27,6 +27,8 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
   const [autoPlayEnabled] = useState(true);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [sttErrorCount, setSttErrorCount] = useState(0);
+  const [showHint, setShowHint] = useState<string | null>(null);
+  const [levelChangeNotification, setLevelChangeNotification] = useState<{ level: CEFRLevel; direction: 'up' | 'down' } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -36,6 +38,56 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
   const speech = useSpeechInput(settings.spanishVariant, { debug: settings.speechDebugLog });
   const { supported: sttSupported, listening: isRecording, interimTranscript, fullTranscript, error: speechError, permissionState, debugLogs } = speech;
   const { updateSession } = useStore();
+
+  // Extract conversation topics from messages (for topic tracking display)
+  const conversationTopics = useMemo(() => {
+    const topics = new Set<string>();
+    messages.forEach(m => {
+      if (m.role === 'assistant' && m.newWords) {
+        m.newWords.forEach(w => {
+          // Extract rough topic from word context
+          if (w.example.includes('viajar') || w.example.includes('viaje') || w.example.includes('vacaciones') || w.example.includes('hotel') || w.example.includes('avión')) {
+            topics.add(t(locale, 'home.topicPicker.travel'));
+          } else if (w.example.includes('trabajo') || w.example.includes('oficina') || w.example.includes('reunión') || w.example.includes('jefe') || w.example.includes('proyecto')) {
+            topics.add(t(locale, 'home.topicPicker.work'));
+          } else if (w.example.includes('comer') || w.example.includes('comida') || w.example.includes('cena') || w.example.includes('desayuno') || w.example.includes('restaurante')) {
+            topics.add(locale === 'de' ? 'Essen & Trinken' : 'Comida y bebida');
+          } else if (w.example.includes('familia') || w.example.includes('amigo') || w.example.includes('novio') || w.example.includes('novia') || w.example.includes('hijo') || w.example.includes('madre') || w.example.includes('padre')) {
+            topics.add(locale === 'de' ? 'Familie & Freunde' : 'Familia y amigos');
+          } else if (w.example.includes('estudiar') || w.example.includes('clase') || w.example.includes('universidad') || w.example.includes('escuela') || w.example.includes('examen')) {
+            topics.add(locale === 'de' ? 'Studium' : 'Estudios');
+          } else if (w.example.includes('casa') || w.example.includes('limpiar') || w.example.includes('comprar') || w.example.includes('supermercado') || w.example.includes('tienda')) {
+            topics.add(locale === 'de' ? 'Haushalt & Einkaufen' : 'Casa y compras');
+          } else {
+            topics.add(t(locale, 'home.topicPicker.everyday'));
+          }
+        });
+      }
+    });
+    return Array.from(topics).slice(0, 5);
+  }, [messages, locale]);
+
+  // Check for level changes
+  useEffect(() => {
+    if (messages.length >= 2) {
+      const latestTutorMsg = [...messages].reverse().find(m => m.role === 'assistant');
+      const previousTutorMsg = [...messages].reverse().find((m, i, arr) => m.role === 'assistant' && i > 0 && arr[i-1].role === 'assistant');
+
+      if (latestTutorMsg?.levelSignal && previousTutorMsg?.levelSignal) {
+        const levelOrder: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2'];
+        const currentIdx = levelOrder.indexOf(latestTutorMsg.levelSignal.estimatedLevel);
+        const previousIdx = levelOrder.indexOf(previousTutorMsg.levelSignal.estimatedLevel);
+
+        if (currentIdx > previousIdx && latestTutorMsg.levelSignal.confidence > 0.7) {
+          setLevelChangeNotification({ level: latestTutorMsg.levelSignal.estimatedLevel, direction: 'up' });
+          setTimeout(() => setLevelChangeNotification(null), 5000);
+        } else if (currentIdx < previousIdx && latestTutorMsg.levelSignal.confidence > 0.7) {
+          setLevelChangeNotification({ level: latestTutorMsg.levelSignal.estimatedLevel, direction: 'down' });
+          setTimeout(() => setLevelChangeNotification(null), 5000);
+        }
+      }
+    }
+  }, [messages]);
 
   // Speech recognition is the source of truth for recording / transcript.
   // When a final transcript arrives, feed it into the editor input.
@@ -179,14 +231,42 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
       <div key={c.original} className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 mb-2">
         <div className="flex items-center gap-2 text-sm mb-1">
           <span className="font-medium text-amber-800 dark:text-amber-200">{t(locale, 'chat.correction.label')}</span>
-          <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-800 rounded text-xs text-amber-800 dark:text-amber-200">{c.category}</span>
+          <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-800 rounded text-xs text-amber-800 dark:text-amber-200 capitalize">{c.category.replace('_', ' ')}</span>
         </div>
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-sm mb-1 flex-wrap">
           <span className="line-through text-red-600 dark:text-red-400">{c.original}</span>
           <span className="text-primary-600 dark:text-primary-400">→</span>
           <span className="font-medium text-green-700 dark:text-green-300">{c.corrected}</span>
         </div>
-        <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">{c.reason}</p>
+        <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+          <span className="font-medium">{t(locale, 'chat.correctionExplanation')}</span> {c.reason}
+        </p>
+        {/* Category-specific help */}
+        {c.category === 'ser_estar' && (
+          <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+            💡 {locale === 'de' ? 'Ser = identidad/origen (soy alto, soy de México). Estar = estado/ubicación (estoy cansado, estoy en casa).' : 'Ser = identidad/origen (soy alto, soy de México). Estar = estado/ubicación (estoy cansado, estoy en casa).'}
+          </p>
+        )}
+        {c.category === 'verb_tense' && (
+          <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+            💡 {locale === 'de' ? 'Prüfe die Zeitform: Vergangenheit (pretérito), Gegenwart (presente), Zukunft (futuro), Konditional.' : 'Verifica el tiempo verbal: pasado (pretérito), presente, futuro, condicional.'}
+          </p>
+        )}
+        {c.category === 'preposition' && (
+          <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+            💡 {locale === 'de' ? 'Häufige Verben mit Präpositionen: soñar con, pensar en, ir a, venir de, acordarse de.' : 'Verbos comunes con preposiciones: soñar con, pensar en, ir a, venir de, acordarse de.'}
+          </p>
+        )}
+        {c.category === 'gender' && (
+          <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+            💡 {locale === 'de' ? 'Maskulin: -o, -or, -ma, -ta (el problema, el doctor). Feminin: -a, -ción, -sión, -dad (la casa, la canción).' : 'Masculino: -o, -or, -ma, -ta (el problema, el doctor). Femenino: -a, -ción, -sión, -dad (la casa, la canción).'}
+          </p>
+        )}
+        {c.category === 'vocabulary' && (
+          <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+            💡 {locale === 'de' ? 'Falsche Wortwahl. Achte auf: ser/estar, por/para, muy/mucho, bien/bueno, mal/malo.' : 'Elección de palabra incorrecta. Ojo con: ser/estar, por/para, muy/mucho, bien/bueno, mal/malo.'}
+          </p>
+        )}
       </div>
     ));
   };
@@ -216,6 +296,32 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
           dangerouslySetInnerHTML={{ __html: formattedContent }}
         />
         {formatCorrections(message.corrections || [])}
+
+        {/* Tutor hint / scaffolding suggestion */}
+        {message.nextHint && (
+          <div className="flex items-start gap-2 text-xs p-2 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
+            <Lightbulb className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-medium text-blue-800 dark:text-blue-200 mb-1">{t(locale, 'chat.hintLabel')}</p>
+              <p className="text-blue-700 dark:text-blue-300">{message.nextHint}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Level signal indicator */}
+        {message.levelSignal && message.levelSignal.confidence > 0.5 && (
+          <div className="flex items-center gap-2 text-xs p-2 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg">
+            <Target className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
+            <div>
+              <p className="font-medium text-purple-800 dark:text-purple-200">
+                {t(locale, 'chat.level')} {message.levelSignal.estimatedLevel}
+                <span className="ml-2 text-purple-600 dark:text-purple-400">({Math.round(message.levelSignal.confidence * 100)}%)</span>
+              </p>
+              <p className="text-purple-700 dark:text-purple-300">{message.levelSignal.reasoning}</p>
+            </div>
+          </div>
+        )}
+
         {message.modelUsed && (
           <div className="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
             <Cpu className="w-3 h-3" />
@@ -262,6 +368,15 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
                 {t(locale, 'chat.level')} {session.currentLevel} • {messages.filter(m => m.role === 'user').length} {t(locale, 'chat.turns')}
               </p>
             )}
+            {conversationTopics.length > 0 && (
+              <div className="mt-1 flex flex-wrap justify-center gap-1">
+                {conversationTopics.map((topic, i) => (
+                  <span key={i} className="px-2 py-0.5 text-xs bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 rounded-full border border-primary-100 dark:border-primary-800">
+                    {topic}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -293,6 +408,48 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4" role="log" aria-live="polite">
+        {/* Level change notification */}
+        {levelChangeNotification && (
+          <div className="flex justify-center animate-slide-down">
+            <div className={`px-4 py-2 rounded-full text-sm font-medium shadow-lg ${
+              levelChangeNotification.direction === 'up'
+                ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200'
+                : 'bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200'
+            }`} role="alert">
+              {levelChangeNotification.direction === 'up' ? (
+                <>
+                  <TrendingUp className="w-4 h-4 inline-block mr-1" />
+                  {t(locale, 'chat.levelUp')} {levelChangeNotification.level}
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="w-4 h-4 inline-block mr-1" />
+                  {t(locale, 'chat.levelDown')} {levelChangeNotification.level}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Active hint display */}
+        {showHint && (
+          <div className="flex justify-center animate-slide-down">
+            <div className="px-4 py-2 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg text-sm shadow-lg max-w-[80%]">
+              <div className="flex items-center gap-2 text-blue-800 dark:text-blue-200">
+                <Lightbulb className="w-4 h-4" />
+                <span className="font-medium">{t(locale, 'chat.hintLabel')}</span>
+              </div>
+              <p className="text-blue-700 dark:text-blue-300 mt-1">{showHint}</p>
+              <button
+                onClick={() => setShowHint(null)}
+                className="text-xs text-blue-600 dark:text-blue-400 hover:underline mt-1"
+              >
+                {t(locale, 'common.close')}
+              </button>
+            </div>
+          </div>
+        )}
+
         {messages.map((message) => (
           <div
             key={message.id}

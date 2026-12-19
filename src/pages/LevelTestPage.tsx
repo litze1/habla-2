@@ -1,8 +1,9 @@
-// Level Test Page Component
-import { useState, useEffect, useCallback, useRef } from 'react';
+// Level Test Page Component - Enhanced with Grammar & Listening
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Target, CheckCircle, Loader2, AlertCircle,
-  MessageSquare, Brain, ArrowRight, RotateCcw, Flag, Mic, MicOff
+  MessageSquare, Brain, ArrowRight, RotateCcw, Flag, Mic, MicOff,
+  Volume2, BookOpen, X, HelpCircle, Zap
 } from 'lucide-react';
 import { t, type Locale } from '../i18n';
 import type { ChatMessage, CEFRLevel } from '../types';
@@ -18,7 +19,32 @@ interface LevelTestPageProps {
   onBack: () => void;
 }
 
-const MAX_TURNS = 12;
+type TestPhase = 'conversation' | 'grammar' | 'listening' | 'evaluating' | 'complete';
+
+interface GrammarQuestion {
+  id: string;
+  sentence: string;
+  blankIndex: number;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  focus: string; // e.g., 'ser_estar', 'subjunctive', 'past_tenses', 'por_para'
+  level: CEFRLevel;
+}
+
+interface ListeningQuestion {
+  id: string;
+  audioText: string; // Text that would be spoken (for TTS simulation)
+  question: string;
+  expectedAnswer: string;
+  acceptedAnswers: string[];
+  explanation: string;
+  level: CEFRLevel;
+}
+
+const CONVERSATION_TURNS = 6;
+const GRAMMAR_QUESTIONS = 4;
+const LISTENING_QUESTIONS = 3;
 
 export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -29,6 +55,19 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
   const [finalLevel, setFinalLevel] = useState<CEFRLevel | null>(null);
   const [showResult, setShowResult] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Enhanced test state
+  const [currentPhase, setCurrentPhase] = useState<TestPhase>('conversation');
+  const [grammarQuestions, setGrammarQuestions] = useState<GrammarQuestion[]>([]);
+  const [currentGrammarIndex, setCurrentGrammarIndex] = useState(0);
+  const [grammarAnswers, setGrammarAnswers] = useState<(number | null)[]>([]);
+  const [grammarScore, setGrammarScore] = useState(0);
+  const [listeningQuestions, setListeningQuestions] = useState<ListeningQuestion[]>([]);
+  const [currentListeningIndex, setCurrentListeningIndex] = useState(0);
+  const [listeningAnswers, setListeningAnswers] = useState<string[]>([]);
+  const [listeningScore, setListeningScore] = useState(0);
+  const [showGrammarExplanation, setShowGrammarExplanation] = useState(false);
+  const [showListeningTranscript, setShowListeningTranscript] = useState(false);
 
   const { tutor, sendMessage } = useTutor();
   const { speak } = useSpeechOutput();
@@ -51,9 +90,205 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
   // Initialize test with first tutor message
   useEffect(() => {
-    if (messages.length === 0 && !testComplete) {
+    if (messages.length === 0 && !testComplete && currentPhase === 'conversation') {
       startLevelTest();
     }
+  }, []);
+
+  // Generate grammar questions based on estimated level
+  const generateGrammarQuestions = useCallback((level: CEFRLevel): GrammarQuestion[] => {
+    const questions: GrammarQuestion[] = [
+      // A1 - Ser/Estar
+      {
+        id: 'g1',
+        sentence: 'Yo ___ estudiante de español.',
+        blankIndex: 1,
+        options: ['soy', 'estoy', 'es', 'está'],
+        correctIndex: 0,
+        explanation: 'Ser se usa para identidad, profesión, origen. "Soy estudiante" = identidad/profesión.',
+        focus: 'ser_estar',
+        level: 'A1',
+      },
+      // A1 - Present tense
+      {
+        id: 'g2',
+        sentence: 'Mis amigos ___ (comer) pizza los viernes.',
+        blankIndex: 2,
+        options: ['comen', 'comemos', 'como', 'coméis'],
+        correctIndex: 0,
+        explanation: 'Presente de indicativo, 3ª persona plural: "comen". Mis amigos = ellos.',
+        focus: 'present_tense',
+        level: 'A1',
+      },
+      // A2 - Preterite vs Imperfect
+      {
+        id: 'g3',
+        sentence: 'Cuando yo ___ niño, ___ (jugar) en el parque todos los días.',
+        blankIndex: 3,
+        options: ['era / jugaba', 'fui / jugué', 'estuve / jugué', 'era / juego'],
+        correctIndex: 0,
+        explanation: 'Imperfecto para descripciones en el pasado ("era niño") y acciones habituales ("jugaba").',
+        focus: 'past_tenses',
+        level: 'A2',
+      },
+      // A2 - Por/Para
+      {
+        id: 'g4',
+        sentence: 'Este regalo es ___ ti.',
+        blankIndex: 3,
+        options: ['por', 'para', 'porque', 'para que'],
+        correctIndex: 1,
+        explanation: 'Para = destinatario. "Este regalo es para ti" (destination/recipient).',
+        focus: 'por_para',
+        level: 'A2',
+      },
+      // B1 - Subjunctive
+      {
+        id: 'g5',
+        sentence: 'Espero que tú ___ (venir) a la fiesta mañana.',
+        blankIndex: 3,
+        options: ['vienes', 'vengas', 'viniste', 'vendrás'],
+        correctIndex: 1,
+        explanation: 'Subjuntivo tras "esperar que" + cambio de sujeto. Presente de subjuntivo: "vengas".',
+        focus: 'subjunctive',
+        level: 'B1',
+      },
+      // B1 - Conditional
+      {
+        id: 'g6',
+        sentence: 'Si yo ___ (tener) dinero, ___ (viajar) por el mundo.',
+        blankIndex: 2,
+        options: ['tendría / viajaría', 'tuve / viajé', 'tengo / viajo', 'tendré / viajaré'],
+        correctIndex: 0,
+        explanation: 'Segunda condicional: si + imperfecto subjuntivo, condicional simple. "Si tuviera, viajaría".',
+        focus: 'conditionals',
+        level: 'B1',
+      },
+      // B2 - Advanced subjunctive
+      {
+        id: 'g7',
+        sentence: 'No creo que él ___ (saber) la verdad.',
+        blankIndex: 3,
+        options: ['sabe', 'sepa', 'supo', 'sabrá'],
+        correctIndex: 1,
+        explanation: 'Subjuntivo tras "no creer que" (duda/negación). Presente subjuntivo: "sepa".',
+        focus: 'subjunctive_advanced',
+        level: 'B2',
+      },
+      // B2 - Pluscuamperfecto subjuntivo
+      {
+        id: 'g8',
+        sentence: 'Si yo ___ (saber) que venías, ___ (preparar) la cena.',
+        blankIndex: 1,
+        options: ['hubiera sabido / habría preparado', 'supe / preparé', 'sabía / preparaba', 'sabré / prepararé'],
+        correctIndex: 0,
+        explanation: 'Tercera condicional: si + pluscuamperfecto subjuntivo, condicional compuesto. "Si hubiera sabido, habría preparado".',
+        focus: 'conditionals_advanced',
+        level: 'B2',
+      },
+    ];
+
+    // Filter questions appropriate for the level and slightly above
+    const levelOrder: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2'];
+    const maxLevelIdx = levelOrder.indexOf(level);
+    const filtered = questions.filter(q => levelOrder.indexOf(q.level) <= maxLevelIdx + 1);
+
+    // Shuffle and pick required number
+    const shuffled = [...filtered].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, GRAMMAR_QUESTIONS);
+  }, []);
+
+  // Generate listening questions based on estimated level
+  const generateListeningQuestions = useCallback((level: CEFRLevel): ListeningQuestion[] => {
+    const questions: ListeningQuestion[] = [
+      // A1 - Simple personal info
+      {
+        id: 'l1',
+        audioText: 'Hola, me llamo María. Tengo veinticinco años y soy de México. Vivo en Madrid ahora.',
+        question: '¿De dónde es María?',
+        expectedAnswer: 'México',
+        acceptedAnswers: ['méxico', 'mexico', 'de méxico', 'es de méxico'],
+        explanation: 'María dice: "soy de México".',
+        level: 'A1',
+      },
+      // A1 - Daily routine
+      {
+        id: 'l2',
+        audioText: 'Cada mañana me levanto a las siete. Desayuno café con leche y tostadas. Luego voy al trabajo en autobús.',
+        question: '¿A qué hora se levanta?',
+        expectedAnswer: 'A las siete',
+        acceptedAnswers: ['siete', 'las siete', 'a las siete', '7'],
+        explanation: 'El audio dice: "me levanto a las siete".',
+        level: 'A1',
+      },
+      // A2 - Past events
+      {
+        id: 'l3',
+        audioText: 'El verano pasado fui a Barcelona con mi familia. Estuvimos allí una semana. Visitamos la Sagrada Familia y comimos paella.',
+        question: '¿Cuánto tiempo estuvieron en Barcelona?',
+        expectedAnswer: 'Una semana',
+        acceptedAnswers: ['una semana', '1 semana', 'siete días', '7 días'],
+        explanation: 'El audio dice: "Estuvimos allí una semana".',
+        level: 'A2',
+      },
+      // A2 - Future plans
+      {
+        id: 'l4',
+        audioText: 'Mañana voy a comprar un libro nuevo. Luego voy a encontrarme con mi amiga Ana en el café de la esquina.',
+        question: '¿Con quién va a encontrarse mañana?',
+        expectedAnswer: 'Ana',
+        acceptedAnswers: ['ana', 'su amiga ana', 'con ana'],
+        explanation: 'El audio dice: "voy a encontrarme con mi amiga Ana".',
+        level: 'A2',
+      },
+      // B1 - Opinions and hypothetical
+      {
+        id: 'l5',
+        audioText: 'Creo que aprender idiomas es muy importante. Si tuviera más tiempo, estudiaría chino o japonés. Me gustan las culturas asiáticas.',
+        question: '¿Qué estudiaría si tuviera más tiempo?',
+        expectedAnswer: 'Chino o japonés',
+        acceptedAnswers: ['chino', 'japonés', 'chino o japonés', 'idiomas asiáticos'],
+        explanation: 'El audio dice: "estudiaría chino o japonés" (condicional).',
+        level: 'B1',
+      },
+      // B1 - Abstract topic
+      {
+        id: 'l6',
+        audioText: 'El cambio climático es un problema grave. Los gobiernos deberían invertir más en energías renovables. Cada persona también puede ayudar reciclando y usando transporte público.',
+        question: '¿Qué sugiere el hablante que hagan los gobiernos?',
+        expectedAnswer: 'Invertir en energías renovables',
+        acceptedAnswers: ['energías renovables', 'invertir más', 'renovables', 'energía renovable'],
+        explanation: 'El audio dice: "Los gobiernos deberían invertir más en energías renovables".',
+        level: 'B1',
+      },
+      // B2 - Complex argument
+      {
+        id: 'l7',
+        audioText: 'Aunque la tecnología nos conecta, paradójicamente nos aísla. Pasamos horas en redes sociales pero perdemos la capacidad de conversar cara a cara. Necesitamos encontrar un equilibrio.',
+        question: '¿Cuál es la paradoja que menciona el hablante?',
+        expectedAnswer: 'La tecnología nos conecta pero nos aísla',
+        acceptedAnswers: ['conecta pero aísla', 'paradójicamente nos aísla', 'tecnología nos aísla', 'conecta y aísla'],
+        explanation: 'El audio dice: "Aunque la tecnología nos conecta, paradójicamente nos aísla".',
+        level: 'B2',
+      },
+      // B2 - Nuanced opinion
+      {
+        id: 'l8',
+        audioText: 'No es que no me guste mi trabajo, sino que echo de menos la creatividad. Antes pintaba todos los días. Ahora solo tengo tiempo los fines de semana, y a veces ni eso.',
+        question: '¿Qué echa de menos el hablante?',
+        expectedAnswer: 'La creatividad / pintar',
+        acceptedAnswers: ['creatividad', 'pintar', 'pintar todos los días', 'la creatividad de pintar'],
+        explanation: 'El audio dice: "echo de menos la creatividad. Antes pintaba todos los días".',
+        level: 'B2',
+      },
+    ];
+
+    const levelOrder: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2'];
+    const maxLevelIdx = levelOrder.indexOf(level);
+    const filtered = questions.filter(q => levelOrder.indexOf(q.level) <= maxLevelIdx + 1);
+
+    const shuffled = [...filtered].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, LISTENING_QUESTIONS);
   }, []);
 
   const startLevelTest = async () => {
@@ -75,8 +310,6 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
       setMessages([tutorMessage]);
       setCurrentTurn(1);
-
-      // Speak the first message
       speak(response.reply);
     } catch (err) {
       console.error('Level test start error:', err);
@@ -86,8 +319,8 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     }
   };
 
-  const handleSendMessage = useCallback(async () => {
-    if (!inputText.trim() || isProcessing || testComplete) return;
+  const handleConversationMessage = useCallback(async () => {
+    if (!inputText.trim() || isProcessing || testComplete || currentPhase !== 'conversation') return;
 
     const text = inputText.trim();
     setInputText('');
@@ -95,7 +328,6 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     setIsProcessing(true);
     setError(null);
 
-    // Add user message
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -120,14 +352,15 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
       setMessages(prev => [...prev, tutorMessage]);
       setCurrentTurn(prev => prev + 1);
-
-      // Speak response
       speak(response.reply);
 
-      // Check if test should end (based on turn count)
-      if (currentTurn >= MAX_TURNS - 1) {
-        // Test complete - estimate level
-        await completeLevelTest(response.levelSignal);
+      if (currentTurn >= CONVERSATION_TURNS - 1) {
+        // Move to grammar phase
+        setCurrentPhase('grammar');
+        const estimatedLevel = response.levelSignal?.estimatedLevel || 'A1';
+        setGrammarQuestions(generateGrammarQuestions(estimatedLevel));
+        setGrammarAnswers(new Array(GRAMMAR_QUESTIONS).fill(null));
+        setCurrentGrammarIndex(0);
       }
     } catch (err) {
       console.error('Level test message error:', err);
@@ -135,12 +368,73 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     } finally {
       setIsProcessing(false);
     }
-  }, [inputText, isProcessing, testComplete, currentTurn, sendMessage, speak, locale, speech]);
+  }, [inputText, isProcessing, testComplete, currentPhase, currentTurn, sendMessage, speak, locale, speech, generateGrammarQuestions]);
 
-  const completeLevelTest = async (lastSignal: { estimatedLevel: CEFRLevel; confidence: number; reasoning: string }) => {
+  const handleGrammarAnswer = useCallback((selectedIndex: number) => {
+    if (showGrammarExplanation) return;
+
+    const newAnswers = [...grammarAnswers];
+    newAnswers[currentGrammarIndex] = selectedIndex;
+    setGrammarAnswers(newAnswers);
+    setShowGrammarExplanation(true);
+
+    const question = grammarQuestions[currentGrammarIndex];
+    if (selectedIndex === question.correctIndex) {
+      setGrammarScore(prev => prev + 1);
+    }
+  }, [grammarAnswers, currentGrammarIndex, grammarQuestions, showGrammarExplanation]);
+
+  const handleGrammarNext = useCallback(() => {
+    if (currentGrammarIndex < grammarQuestions.length - 1) {
+      setCurrentGrammarIndex(prev => prev + 1);
+      setShowGrammarExplanation(false);
+    } else {
+      // Move to listening phase
+      setCurrentPhase('listening');
+      const estimatedLevel = messagesRef.current.find(m => m.role === 'assistant' && m.levelSignal)?.levelSignal?.estimatedLevel || 'A1';
+      setListeningQuestions(generateListeningQuestions(estimatedLevel));
+      setListeningAnswers(new Array(LISTENING_QUESTIONS).fill(''));
+      setCurrentListeningIndex(0);
+    }
+  }, [currentGrammarIndex, grammarQuestions.length, generateListeningQuestions]);
+
+  const handleListeningSubmit = useCallback(() => {
+    if (!listeningAnswers[currentListeningIndex].trim()) return;
+
+    setShowListeningTranscript(true);
+    const question = listeningQuestions[currentListeningIndex];
+    const userAnswer = listeningAnswers[currentListeningIndex].toLowerCase().trim();
+    const isCorrect = question.acceptedAnswers.some(a => userAnswer.includes(a.toLowerCase()));
+
+    if (isCorrect) {
+      setListeningScore(prev => prev + 1);
+    }
+  }, [listeningAnswers, currentListeningIndex, listeningQuestions]);
+
+  const handleListeningNext = useCallback(() => {
+    if (currentListeningIndex < listeningQuestions.length - 1) {
+      setCurrentListeningIndex(prev => prev + 1);
+      setShowListeningTranscript(false);
+    } else {
+      // Move to evaluation
+      setCurrentPhase('evaluating');
+      completeLevelTest();
+    }
+  }, [currentListeningIndex, listeningQuestions.length]);
+
+  const handleListeningAnswerChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const newAnswers = [...listeningAnswers];
+    newAnswers[currentListeningIndex] = e.target.value;
+    setListeningAnswers(newAnswers);
+  }, [listeningAnswers, currentListeningIndex]);
+
+  const playListeningAudio = useCallback((text: string) => {
+    speak(text, { rate: 0.8 });
+  }, [speak]);
+
+  const completeLevelTest = async () => {
     setIsProcessing(true);
     try {
-      // Get level estimation from tutor (use ref to avoid stale closure)
       const currentMessages = messagesRef.current;
       const conversationHistory = currentMessages
         .filter(m => m.role === 'user')
@@ -149,32 +443,52 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
       const response = await tutor.estimateLevel(conversationHistory, currentTurn);
 
-      setFinalLevel(response.estimatedLevel);
+      // Combine conversation level signal with grammar/listening scores
+      const grammarWeight = 0.5;
+      const listeningWeight = 0.5;
+
+      const grammarPercent = grammarQuestions.length > 0 ? grammarScore / grammarQuestions.length : 0;
+      const listeningPercent = listeningQuestions.length > 0 ? listeningScore / listeningQuestions.length : 0;
+
+      // Adjust level based on grammar/listening performance
+      let adjustedLevel = response.estimatedLevel;
+      const levelOrder: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2'];
+      let levelIdx = levelOrder.indexOf(adjustedLevel);
+
+      // If grammar/listening significantly different, adjust
+      const combinedScore = grammarPercent * grammarWeight + listeningPercent * listeningWeight;
+      if (combinedScore < 0.4 && levelIdx > 0) {
+        levelIdx -= 1; // Drop a level
+      } else if (combinedScore > 0.85 && levelIdx < levelOrder.length - 1) {
+        levelIdx += 1; // Raise a level
+      }
+      adjustedLevel = levelOrder[levelIdx];
+
+      setFinalLevel(adjustedLevel);
       setTestComplete(true);
       setShowResult(true);
+      setCurrentPhase('complete');
 
-      // Save to profile
       await updateProfile({
-        estimatedLevel: response.estimatedLevel,
+        estimatedLevel: adjustedLevel,
         lastSessionDate: Date.now(),
       });
 
-      // Create a session record for the level test
       const session = await createSession('everyday', 'A1');
       session.messages = currentMessages;
       session.endedAt = Date.now();
-      session.currentLevel = response.estimatedLevel;
-      session.levelAtEnd = response.estimatedLevel;
+      session.currentLevel = adjustedLevel;
+      session.levelAtEnd = adjustedLevel;
       session.status = 'level_test';
       await db.sessions.put(session);
 
     } catch (err) {
       console.error('Level estimation error:', err);
-      // Fallback: estimate based on turns and last signal
-      const fallbackLevel = estimateFallbackLevel(currentTurn, lastSignal.estimatedLevel);
+      const fallbackLevel = estimateFallbackLevel(currentTurn, grammarScore, listeningScore);
       setFinalLevel(fallbackLevel);
       setTestComplete(true);
       setShowResult(true);
+      setCurrentPhase('complete');
 
       await updateProfile({
         estimatedLevel: fallbackLevel,
@@ -185,11 +499,15 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     }
   };
 
-  const estimateFallbackLevel = (turns: number, _signalLevel: CEFRLevel): CEFRLevel => {
-    // Simple heuristic based on turn count
-    if (turns <= 8) return 'A1';
-    if (turns <= 10) return 'A2';
-    return 'B1';
+  const estimateFallbackLevel = (turns: number, grammarScore: number, listeningScore: number): CEFRLevel => {
+    const grammarPercent = grammarQuestions.length > 0 ? grammarScore / grammarQuestions.length : 0;
+    const listeningPercent = listeningQuestions.length > 0 ? listeningScore / listeningQuestions.length : 0;
+    const avgScore = (grammarPercent + listeningPercent) / 2;
+
+    if (turns <= 4 || avgScore < 0.3) return 'A1';
+    if (turns <= 5 || avgScore < 0.5) return 'A2';
+    if (turns <= 6 || avgScore < 0.7) return 'B1';
+    return 'B2';
   };
 
   const handleRetry = () => {
@@ -199,6 +517,17 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     setFinalLevel(null);
     setShowResult(false);
     setError(null);
+    setCurrentPhase('conversation');
+    setGrammarQuestions([]);
+    setCurrentGrammarIndex(0);
+    setGrammarAnswers([]);
+    setGrammarScore(0);
+    setListeningQuestions([]);
+    setCurrentListeningIndex(0);
+    setListeningAnswers([]);
+    setListeningScore(0);
+    setShowGrammarExplanation(false);
+    setShowListeningTranscript(false);
     startLevelTest();
   };
 
@@ -229,10 +558,24 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
     );
   };
 
-  const getProgressPercent = () => {
+  const getProgressPercent = useMemo(() => {
     if (testComplete) return 100;
-    return Math.min((currentTurn / MAX_TURNS) * 100, 90);
-  };
+    switch (currentPhase) {
+      case 'conversation':
+        return (currentTurn / CONVERSATION_TURNS) * 33;
+      case 'grammar':
+        return 33 + ((currentGrammarIndex + 1) / grammarQuestions.length) * 33;
+      case 'listening':
+        return 66 + ((currentListeningIndex + 1) / listeningQuestions.length) * 33;
+      case 'evaluating':
+        return 95;
+      default:
+        return 0;
+    }
+  }, [currentPhase, currentTurn, currentGrammarIndex, grammarQuestions.length, currentListeningIndex, listeningQuestions.length, testComplete]);
+
+  const currentGrammarQuestion = grammarQuestions[currentGrammarIndex];
+  const currentListeningQuestion = listeningQuestions[currentListeningIndex];
 
   return (
     <div className="flex flex-col h-screen bg-gray-50 dark:bg-gray-900">
@@ -251,7 +594,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
             </h1>
             {!testComplete && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                {t(locale, 'levelTest.turn')} {currentTurn} / {MAX_TURNS}
+                {t(locale, `levelTest.phaseIndicator.${currentPhase}`) || ''}
               </p>
             )}
           </div>
@@ -261,13 +604,13 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
         {/* Progress Bar */}
         <div className="mt-2 h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
           <div
-            className="h-full bg-primary-500 transition-all duration-300"
-            style={{ width: `${getProgressPercent()}%` }}
+            className="h-full bg-primary-500 transition-all duration-500"
+            style={{ width: `${getProgressPercent}%` }}
           />
         </div>
       </header>
 
-      {/* Messages */}
+      {/* Messages / Exercises */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {error && (
           <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4 flex items-center gap-3">
@@ -279,83 +622,255 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
           </div>
         )}
 
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`flex gap-3 ${message.role === 'user' ? 'flex-row-reverse' : ''}`}
-          >
-            <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
-                message.role === 'user'
-                  ? 'bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400'
-                  : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-              }`}
-            >
-              {message.role === 'user' ? (
-                <MessageSquare className="w-4 h-4" />
-              ) : (
-                <Brain className="w-4 h-4" />
-              )}
-            </div>
-            <div
-              className={`max-w-[75%] ${message.role === 'user' ? 'text-right' : ''}`}
-            >
+        {/* Conversation Phase */}
+        {currentPhase === 'conversation' && (
+          <>
+            {messages.map((message) => (
               <div
-                className={`inline-block px-4 py-2 rounded-2xl ${
-                  message.role === 'user'
-                    ? 'bg-primary-500 text-white rounded-tr-none'
-                    : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-tl-none shadow-sm'
-                }`}
+                key={message.id}
+                className={`flex gap-3 ${message.role === 'user' ? 'flex-row-reverse' : ''}`}
               >
-                {formatMessageContent(message)}
-              </div>
-              {message.corrections && message.corrections.length > 0 && (
-                <div className="mt-2 ml-2 mr-2 space-y-1">
-                  {message.corrections.map((c, i) => (
-                    <div key={i} className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-2 text-xs">
-                      <div className="flex items-center gap-1 text-amber-800 dark:text-amber-200 mb-1">
-                        <span className="font-medium">{t(locale, 'chat.correction.label')}</span>
-                        <span className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-800 rounded text-[10px]">{c.category}</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <span className="line-through text-red-600 dark:text-red-400">{c.original}</span>
-                        <span className="text-primary-600 dark:text-primary-400">→</span>
-                        <span className="font-medium text-green-700 dark:text-green-300">{c.corrected}</span>
-                      </div>
-                      <p className="text-amber-700 dark:text-amber-300 mt-0.5">{c.reason}</p>
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
+                    message.role === 'user'
+                      ? 'bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400'
+                      : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                  }`}
+                >
+                  {message.role === 'user' ? (
+                    <MessageSquare className="w-4 h-4" />
+                  ) : (
+                    <Brain className="w-4 h-4" />
+                  )}
+                </div>
+                <div
+                  className={`max-w-[75%] ${message.role === 'user' ? 'text-right' : ''}`}
+                >
+                  <div
+                    className={`inline-block px-4 py-2 rounded-2xl ${
+                      message.role === 'user'
+                        ? 'bg-primary-500 text-white rounded-tr-none'
+                        : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-tl-none shadow-sm'
+                    }`}
+                  >
+                    {formatMessageContent(message)}
+                  </div>
+                  {message.corrections && message.corrections.length > 0 && (
+                    <div className="mt-2 ml-2 mr-2 space-y-1">
+                      {message.corrections.map((c, i) => (
+                        <div key={i} className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-2 text-xs">
+                          <div className="flex items-center gap-1 text-amber-800 dark:text-amber-200 mb-1">
+                            <span className="font-medium">{t(locale, 'chat.correction.label')}</span>
+                            <span className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-800 rounded text-[10px]">{c.category}</span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="line-through text-red-600 dark:text-red-400">{c.original}</span>
+                            <span className="text-primary-600 dark:text-primary-400">→</span>
+                            <span className="font-medium text-green-700 dark:text-green-300">{c.corrected}</span>
+                          </div>
+                          <p className="text-amber-700 dark:text-amber-300 mt-0.5">{c.reason}</p>
+                        </div>
+                      ))}
                     </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {isProcessing && (
+              <div className="flex gap-3">
+                <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
+                  <Brain className="w-4 h-4 text-gray-600 dark:text-gray-400" />
+                </div>
+                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl rounded-tl-none px-4 py-2 shadow-sm">
+                  <div className="flex gap-1">
+                    <span className="w-2 h-2 bg-primary-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-2 h-2 bg-primary-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-2 h-2 bg-primary-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Grammar Phase */}
+        {currentPhase === 'grammar' && currentGrammarQuestion && (
+          <div className="max-w-2xl mx-auto">
+            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-sm">
+              <div className="flex items-center gap-2 mb-4">
+                <BookOpen className="w-5 h-5 text-primary-500" />
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                  {t(locale, 'levelTest.grammar.prompt')}
+                </h3>
+              </div>
+
+              <div className="mb-6 p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                <p className="text-lg text-gray-900 dark:text-white font-medium">
+                  {currentGrammarQuestion.sentence.split('___').map((part, i) => (
+                    <span key={i} className={i === currentGrammarQuestion.blankIndex ? 'text-primary-600 dark:text-primary-400 underline' : ''}>
+                      {part}{i === currentGrammarQuestion.blankIndex ? ' _____ ' : ''}
+                    </span>
                   ))}
+                </p>
+              </div>
+
+              <div className="space-y-2 mb-4">
+                {currentGrammarQuestion.options.map((option, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleGrammarAnswer(i)}
+                    disabled={showGrammarExplanation}
+                    className={`w-full px-4 py-3 rounded-xl text-left transition-all ${
+                      showGrammarExplanation
+                        ? i === currentGrammarQuestion.correctIndex
+                          ? 'bg-green-50 dark:bg-green-900/30 border-2 border-green-500'
+                          : grammarAnswers[currentGrammarIndex] === i
+                          ? 'bg-red-50 dark:bg-red-900/30 border-2 border-red-500'
+                          : 'bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 opacity-50'
+                        : 'bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 hover:border-primary-300 dark:hover:border-primary-700 hover:bg-primary-50 dark:hover:bg-primary-900/20'
+                    }`}
+                  >
+                    <span className="font-medium text-gray-900 dark:text-white">{option}</span>
+                    {showGrammarExplanation && i === currentGrammarQuestion.correctIndex && (
+                      <CheckCircle className="w-5 h-5 text-green-500 ml-2 inline" />
+                    )}
+                    {showGrammarExplanation && grammarAnswers[currentGrammarIndex] === i && i !== currentGrammarQuestion.correctIndex && (
+                      <X className="w-5 h-5 text-red-500 ml-2 inline" />
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {showGrammarExplanation && (
+                <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-xl animate-slide-down">
+                  <div className="flex items-center gap-2 text-blue-800 dark:text-blue-200 mb-2">
+                    <HelpCircle className="w-5 h-5" />
+                    <span className="font-medium">{t(locale, 'levelTest.grammar.explanation')}</span>
+                  </div>
+                  <p className="text-blue-700 dark:text-blue-300">{currentGrammarQuestion.explanation}</p>
+                  <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
+                    {t(locale, 'levelTest.grammarFocus')}: {currentGrammarQuestion.focus.replace('_', ' ')}
+                  </p>
                 </div>
               )}
-            </div>
-          </div>
-        ))}
 
-        {isProcessing && (
-          <div className="flex gap-3">
-            <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
-              <Brain className="w-4 h-4 text-gray-600 dark:text-gray-400" />
-            </div>
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl rounded-tl-none px-4 py-2 shadow-sm">
-              <div className="flex gap-1">
-                <span className="w-2 h-2 bg-primary-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-2 h-2 bg-primary-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-2 h-2 bg-primary-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+              <div className="flex justify-between pt-4 border-t border-gray-200 dark:border-gray-700">
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {currentGrammarIndex + 1} / {grammarQuestions.length}
+                </span>
+                <button
+                  onClick={handleGrammarNext}
+                  disabled={!showGrammarExplanation}
+                  className={`px-6 py-2 rounded-lg font-medium transition-colors ${
+                    showGrammarExplanation
+                      ? 'bg-primary-500 text-white hover:bg-primary-600'
+                      : 'bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed'
+                  }`}
+                >
+                  {currentGrammarIndex === grammarQuestions.length - 1
+                    ? t(locale, 'levelTest.grammar.next').replace('Nächste', 'Weiter zum').replace('Siguiente', 'Continuar a')
+                    : t(locale, 'levelTest.grammar.next')}
+                  <ArrowRight className="w-4 h-4 inline ml-1" />
+                </button>
               </div>
             </div>
           </div>
         )}
 
-        {testComplete && !showResult && (
-          <div className="flex gap-3">
-            <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
-              <Brain className="w-4 h-4 text-gray-600 dark:text-gray-400" />
-            </div>
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl rounded-tl-none px-4 py-2 shadow-sm">
-              <div className="flex items-center gap-2">
-                <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
-                <span className="text-gray-700 dark:text-gray-300">{t(locale, 'levelTest.evaluating')}</span>
+        {/* Listening Phase */}
+        {currentPhase === 'listening' && currentListeningQuestion && (
+          <div className="max-w-2xl mx-auto">
+            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-sm">
+              <div className="flex items-center gap-2 mb-4">
+                <Volume2 className="w-5 h-5 text-primary-500" />
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                  {t(locale, 'levelTest.listening.prompt')}
+                </h3>
               </div>
+
+              <div className="mb-6 space-y-4">
+                <button
+                  onClick={() => playListeningAudio(currentListeningQuestion.audioText)}
+                  className="w-full px-6 py-4 bg-primary-500 text-white rounded-xl font-medium hover:bg-primary-600 transition-colors flex items-center justify-center gap-2"
+                >
+                  {showListeningTranscript ? <RotateCcw className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                  <span>{showListeningTranscript ? t(locale, 'levelTest.listening.replayAudio') : t(locale, 'levelTest.listening.playAudio')}</span>
+                </button>
+
+                <p className="text-gray-700 dark:text-gray-300 text-center">{currentListeningQuestion.question}</p>
+
+                <textarea
+                  value={listeningAnswers[currentListeningIndex]}
+                  onChange={handleListeningAnswerChange}
+                  placeholder={t(locale, 'levelTest.listening.yourAnswer')}
+                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-none min-h-[100px]"
+                  rows={3}
+                  disabled={showListeningTranscript}
+                />
+
+                <button
+                  onClick={showListeningTranscript ? handleListeningNext : handleListeningSubmit}
+                  disabled={!listeningAnswers[currentListeningIndex].trim() && !showListeningTranscript}
+                  className={`w-full px-6 py-3 rounded-xl font-medium transition-colors ${
+                    showListeningTranscript
+                      ? 'bg-primary-500 text-white hover:bg-primary-600'
+                      : 'bg-green-500 text-white hover:bg-green-600 disabled:opacity-50 disabled:cursor-not-allowed'
+                  }`}
+                >
+                  {showListeningTranscript
+                    ? currentListeningIndex === listeningQuestions.length - 1
+                      ? t(locale, 'levelTest.grammar.next').replace('Nächste', 'Auswerten').replace('Siguiente', 'Evaluar')
+                      : t(locale, 'levelTest.grammar.next')
+                    : t(locale, 'levelTest.listening.submit')}
+                  <ArrowRight className="w-4 h-4 inline ml-1" />
+                </button>
+              </div>
+
+              {showListeningTranscript && (
+                <div className={`p-4 rounded-xl animate-slide-down ${
+                  listeningAnswers[currentListeningIndex].toLowerCase().trim().split(' ').some(w =>
+                    currentListeningQuestion.acceptedAnswers.some(a => a.toLowerCase().includes(w))
+                  ) ? 'bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800' : 'bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800'
+                }`}>
+                  <div className="flex items-center gap-2 mb-2">
+                    {listeningAnswers[currentListeningIndex].toLowerCase().trim().split(' ').some(w =>
+                      currentListeningQuestion.acceptedAnswers.some(a => a.toLowerCase().includes(w))
+                    ) ? (
+                      <CheckCircle className="w-5 h-5 text-green-500" />
+                    ) : (
+                      <X className="w-5 h-5 text-red-500" />
+                    )}
+                    <span className="font-medium text-gray-900 dark:text-white">
+                      {listeningAnswers[currentListeningIndex].toLowerCase().trim().split(' ').some(w =>
+                        currentListeningQuestion.acceptedAnswers.some(a => a.toLowerCase().includes(w))
+                      ) ? t(locale, 'levelTest.listening.correct') : t(locale, 'levelTest.listening.incorrect')}
+                    </span>
+                  </div>
+                  <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">
+                    <span className="font-medium">{t(locale, 'levelTest.listening.transcript')}</span> {currentListeningQuestion.audioText}
+                  </p>
+                  <p className="text-sm text-gray-600 dark:text-gray-400">
+                    <span className="font-medium">{t(locale, 'levelTest.grammar.explanation')}</span> {currentListeningQuestion.explanation}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex justify-between pt-4 border-t border-gray-200 dark:border-gray-700">
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {currentListeningIndex + 1} / {listeningQuestions.length}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Evaluating Phase */}
+        {currentPhase === 'evaluating' && (
+          <div className="flex justify-center items-center h-64">
+            <div className="text-center">
+              <Loader2 className="w-12 h-12 text-primary-500 animate-spin mx-auto mb-4" />
+              <p className="text-gray-700 dark:text-gray-300 text-lg">{t(locale, 'levelTest.evaluating')}</p>
             </div>
           </div>
         )}
@@ -415,6 +930,23 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
               </ul>
             </div>
 
+            <div className="bg-gray-50 dark:bg-gray-700 rounded-xl p-4 mb-6">
+              <h3 className="font-medium text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+                <Zap className="w-4 h-4 text-primary-500" />
+                {t(locale, 'levelTest.exerciseTypes.conversation')}: {currentTurn} {t(locale, 'chat.turns')}
+              </h3>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="text-center p-2 bg-white dark:bg-gray-800 rounded">
+                  <p className="font-bold text-primary-600 dark:text-primary-400">{grammarScore}/{grammarQuestions.length}</p>
+                  <p className="text-gray-500 dark:text-gray-400">{t(locale, 'levelTest.exerciseTypes.grammar')}</p>
+                </div>
+                <div className="text-center p-2 bg-white dark:bg-gray-800 rounded">
+                  <p className="font-bold text-primary-600 dark:text-primary-400">{listeningScore}/{listeningQuestions.length}</p>
+                  <p className="text-gray-500 dark:text-gray-400">{t(locale, 'levelTest.exerciseTypes.listening')}</p>
+                </div>
+              </div>
+            </div>
+
             <div className="flex gap-3">
               <button
                 onClick={handleRetry}
@@ -468,8 +1000,8 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
         </div>
       )}
 
-      {/* Input Area */}
-      {!testComplete && !showResult && (
+      {/* Input Area - only for conversation phase */}
+      {(currentPhase === 'conversation' && !testComplete && !showResult) && (
         <div className="px-4 py-3 bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700">
           {isRecording && (
             <p className="text-sm text-primary-700 dark:text-primary-300 flex items-center gap-2 mb-2 animate-pulse">
@@ -496,7 +1028,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  handleSendMessage();
+                  handleConversationMessage();
                 }
               }}
               placeholder={isRecording ? t(locale, 'chat.speaking') : t(locale, 'levelTest.placeholder')}
@@ -506,7 +1038,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
               autoFocus
             />
             <button
-              onClick={handleSendMessage}
+              onClick={handleConversationMessage}
               disabled={!inputText.trim() || isProcessing}
               className="p-3 bg-primary-500 text-white rounded-xl hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0 transition-colors"
               aria-label={t(locale, 'chat.send')}

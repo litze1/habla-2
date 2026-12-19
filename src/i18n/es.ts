@@ -191,6 +191,17 @@ export const es = {
       sttFallbackNotice: 'El reconocimiento de voz falla repetidamente. Usa la entrada de texto.',
     },
     modelUsed: 'Modelo',
+    // Enhanced chat features
+    hint: 'Consejo',
+    hintLabel: 'Pista del tutor:',
+    conversationTopics: 'Temas en esta sesión:',
+    noTopicsYet: 'Sin temas aún',
+    suggestedResponse: 'Estructura de respuesta sugerida:',
+    grammarFocus: 'Enfoque gramatical:',
+    vocabularyFocus: 'Enfoque vocabulario:',
+    correctionExplanation: 'Explicación:',
+    levelUp: '¡Subida de nivel detectada!',
+    levelDown: 'Ajuste de nivel recomendado',
   },
 
   // Progress screens
@@ -292,6 +303,41 @@ export const es = {
       needApiKey: 'API Key necesaria para el test.',
       failed: 'Test fallado. Inténtalo de nuevo.',
     },
+    // Enhanced level test with grammar/listening
+    exerciseTypes: {
+      conversation: 'Conversación',
+      grammar: 'Gramática',
+      listening: 'Comprensión auditiva',
+    },
+    exerciseTypeLabels: {
+      conversation: 'Habla con el tutor',
+      grammar: 'Elige la forma correcta',
+      listening: 'Escucha y responde',
+    },
+    grammar: {
+      prompt: 'Elige la forma correcta:',
+      options: 'Opciones',
+      correct: '¡Correcto!',
+      incorrect: 'No exactamente. La respuesta correcta es:',
+      explanation: 'Explicación:',
+      next: 'Siguiente pregunta',
+    },
+    listening: {
+      prompt: 'Escucha el audio y responde la pregunta:',
+      playAudio: 'Reproducir audio',
+      replayAudio: 'Escuchar de nuevo',
+      yourAnswer: 'Tu respuesta:',
+      submit: 'Enviar',
+      correct: '¡Bien entendido!',
+      incorrect: 'No del todo correcto. El texto era:',
+      transcript: 'Transcripción:',
+    },
+    phaseIndicator: {
+      conversation: 'Fase 1/3: Conversación',
+      grammar: 'Fase 2/3: Gramática',
+      listening: 'Fase 3/3: Comprensión auditiva',
+    },
+    evaluating: 'Evaluando...',
   },
 
   // Help / Popovers

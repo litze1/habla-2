@@ -11,6 +11,7 @@ interface HomePageProps {
   onStartSession: (topic: Session['topic']) => void;
   onStartLevelTest: () => void;
   onContinueSession: (session: Session) => void;
+  onNavigateToPhrases?: () => void;
 }
 
 const topics: { id: Session['topic']; label: string; icon: React.ReactNode; description: string }[] = [
@@ -40,7 +41,7 @@ const topics: { id: Session['topic']; label: string; icon: React.ReactNode; desc
   },
 ];
 
-export function HomePage({ locale, profile, activeSession, onStartSession, onStartLevelTest, onContinueSession }: HomePageProps) {
+export function HomePage({ locale, profile, activeSession, onStartSession, onStartLevelTest, onContinueSession, onNavigateToPhrases }: HomePageProps) {
   const [selectedTopic, setSelectedTopic] = useState<Session['topic']>('everyday');
 
   const getLevelColor = (level: CEFRLevel) => {
@@ -136,6 +137,27 @@ export function HomePage({ locale, profile, activeSession, onStartSession, onSta
         >
           <RotateCcw className="w-5 h-5" />
           {t(locale, 'home.levelTest')} ({t(locale, 'settings.levelOverride.retestBtn')})
+        </button>
+      )}
+
+      {/* Phrase Library Quick Access */}
+      {onNavigateToPhrases && (
+        <button
+          onClick={onNavigateToPhrases}
+          className="w-full py-3 px-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-primary-500 dark:hover:border-primary-500 rounded-xl font-medium text-gray-800 dark:text-gray-200 transition-colors flex items-center justify-between shadow-sm"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 flex items-center justify-center font-bold text-sm">
+              📖
+            </div>
+            <div className="text-left">
+              <div className="text-sm font-semibold">{locale === 'de' ? 'Phrasen-Bibliothek' : 'Biblioteca de Frases'}</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400">{locale === 'de' ? 'Alltägliche Redewendungen A1-B2' : 'Frases cotidianas A1-B2'}</div>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-primary-600 dark:text-primary-400">
+            {locale === 'de' ? 'Entdecken →' : 'Explorar →'}
+          </span>
         </button>
       )}
 

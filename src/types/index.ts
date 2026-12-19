@@ -71,6 +71,9 @@ export interface NewWord {
   reviewCount: number;
   lastReviewed: number | null;
   nextReview: number;
+  interval?: number;     // SM-2 interval in days
+  repetition?: number;   // SM-2 successful repetitions
+  easeFactor?: number;   // SM-2 ease factor (default 2.5)
 }
 
 export interface LevelSignal {

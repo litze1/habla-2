@@ -190,3 +190,28 @@ body {
 .progress-ring-circle {
   transition: stroke-dashoffset 0.5s ease;
 }
+
+/* Slide down animation for notifications */
+@keyframes slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-down {
+  animation: slide-down 0.3s ease-out;
+}
+
+/* Chat enhancements */
+.chat-hint {
+  animation: slide-down 0.3s ease-out;
+}
+
+.level-notification {
+  animation: slide-down 0.3s ease-out;
+}

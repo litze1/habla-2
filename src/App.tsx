@@ -1,19 +1,24 @@
 // Main App Component
-import { useState, useEffect, useCallback } from 'react';
-import { Settings, MessageSquare, BarChart2, HelpCircle, X } from 'lucide-react';
+import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { Settings, MessageSquare, BarChart2, HelpCircle, X, Brain, Mic } from 'lucide-react';
 import { useSettings } from './hooks/useSettings';
 import { SettingsPanel } from './components/SettingsPanel';
 import { HomePage } from './pages/HomePage';
 import { ChatPage } from './pages/ChatPage';
-import { ProgressPage } from './pages/ProgressPage';
-import { LevelTestPage } from './pages/LevelTestPage';
-import { OnboardingPage } from './pages/OnboardingPage';
+
+const ProgressPage = lazy(() => import('./pages/ProgressPage').then(m => ({ default: m.ProgressPage })));
+const LevelTestPage = lazy(() => import('./pages/LevelTestPage').then(m => ({ default: m.LevelTestPage })));
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then(m => ({ default: m.OnboardingPage })));
+const VocabularyReviewPage = lazy(() => import('./pages/VocabularyReviewPage').then(m => ({ default: m.VocabularyReviewPage })));
+const VocabularyImportPage = lazy(() => import('./pages/VocabularyImportPage').then(m => ({ default: m.VocabularyImportPage })));
+const PhraseLibraryPage = lazy(() => import('./pages/PhraseLibraryPage').then(m => ({ default: m.PhraseLibraryPage })));
+const PronunciationPracticePage = lazy(() => import('./pages/PronunciationPracticePage').then(m => ({ default: m.PronunciationPracticePage })));
 import { t } from './i18n';
 import { getProfile } from './store/db';
 import { testConnection } from './services/openrouter';
 import type { Session, CEFRLevel } from './types';
 
-type Page = 'home' | 'chat' | 'progress' | 'levelTest' | 'onboarding';
+type Page = 'home' | 'chat' | 'progress' | 'levelTest' | 'onboarding' | 'vocabulary' | 'pronunciation' | 'vocabularyImport' | 'phrases';
 
 function App() {
   const { settings, loading: settingsLoading } = useSettings();
@@ -197,6 +202,7 @@ function App() {
             onStartSession={handleStartSession}
             onStartLevelTest={handleStartLevelTest}
             onContinueSession={handleContinueSession}
+            onNavigateToPhrases={() => setCurrentPage('phrases')}
           />
         )}
 
@@ -209,16 +215,50 @@ function App() {
           />
         )}
 
+        {currentPage === 'vocabulary' && (
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <VocabularyReviewPage locale={locale} onBack={() => setCurrentPage('home')} setCurrentPage={(p: string) => setCurrentPage(p as any)} />
+          </Suspense>
+        )}
+
+        {currentPage === 'vocabularyImport' && (
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <VocabularyImportPage locale={locale} onBack={() => setCurrentPage('vocabulary')} />
+          </Suspense>
+        )}
+
+        {currentPage === 'phrases' && (
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <PhraseLibraryPage locale={locale} onBack={() => setCurrentPage('home')} />
+          </Suspense>
+        )}
+
+        {currentPage === 'pronunciation' && (
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <PronunciationPracticePage locale={locale} onBack={() => setCurrentPage('home')} />
+          </Suspense>
+        )}
+
         {currentPage === 'progress' && (
-          <ProgressPage locale={locale} onBack={() => setCurrentPage('home')} />
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <ProgressPage locale={locale} onBack={() => setCurrentPage('home')} />
+          </Suspense>
         )}
 
         {currentPage === 'levelTest' && (
-          <LevelTestPage
-            locale={locale}
-            onComplete={handleLevelTestComplete}
-            onBack={() => setCurrentPage('home')}
-          />
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <LevelTestPage
+              locale={locale}
+              onComplete={handleLevelTestComplete}
+              onBack={() => setCurrentPage('home')}
+            />
+          </Suspense>
+        )}
+
+        {currentPage === 'onboarding' && (
+          <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent" /></div>}>
+            <OnboardingPage locale={locale} onComplete={handleCompleteOnboarding} />
+          </Suspense>
         )}
       </main>
 
@@ -265,6 +305,32 @@ function App() {
           >
             <BarChart2 className="w-6 h-6" />
             <span className="text-xs font-medium">{t(locale, 'progress.title')}</span>
+          </button>
+
+          <button
+            onClick={() => setCurrentPage('vocabulary')}
+            className={`flex flex-col items-center gap-1 px-3 py-2 rounded-lg transition-colors min-w-[44px] ${
+              currentPage === 'vocabulary'
+                ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30'
+                : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
+            }`}
+            aria-label="Vokabeln"
+          >
+            <Brain className="w-6 h-6" />
+            <span className="text-xs font-medium">{locale === 'de' ? 'Vokabeln' : 'Vocabulario'}</span>
+          </button>
+
+          <button
+            onClick={() => setCurrentPage('pronunciation')}
+            className={`flex flex-col items-center gap-1 px-3 py-2 rounded-lg transition-colors min-w-[44px] ${
+              currentPage === 'pronunciation'
+                ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30'
+                : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
+            }`}
+            aria-label="Aussprache"
+          >
+            <Mic className="w-6 h-6" />
+            <span className="text-xs font-medium">{locale === 'de' ? 'Aussprache' : 'Pronunciación'}</span>
           </button>
         </div>
       </nav>

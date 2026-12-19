@@ -191,6 +191,17 @@ export const de = {
       sttFallbackNotice: 'Spracherkennung schlägt wiederholt fehl. Bitte nutze die Texteingabe.',
     },
     modelUsed: 'Modell',
+    // Enhanced chat features
+    hint: 'Tipp',
+    hintLabel: 'Tutor-Hinweis:',
+    conversationTopics: 'Themen in dieser Sitzung:',
+    noTopicsYet: 'Noch keine Themen',
+    suggestedResponse: 'Vorgeschlagene Antwortstruktur:',
+    grammarFocus: 'Grammatik-Fokus:',
+    vocabularyFocus: 'Wortschatz-Fokus:',
+    correctionExplanation: 'Erklärung:',
+    levelUp: 'Niveau-Erhöhung erkannt!',
+    levelDown: 'Niveau-Anpassung empfohlen',
   },
 
   // Progress screens
@@ -292,6 +303,41 @@ export const de = {
       needApiKey: 'API Key nötig für den Test.',
       failed: 'Test fehlgeschlagen. Versuche es erneut.',
     },
+    // Enhanced level test with grammar/listening
+    exerciseTypes: {
+      conversation: 'Gespräch',
+      grammar: 'Grammatik',
+      listening: 'Hörverständnis',
+    },
+    exerciseTypeLabels: {
+      conversation: 'Sprich mit dem Tutor',
+      grammar: 'Wähle die richtige Form',
+      listening: 'Höre zu und antworte',
+    },
+    grammar: {
+      prompt: 'Wähle die richtige Form:',
+      options: 'Optionen',
+      correct: 'Richtig!',
+      incorrect: 'Nicht ganz. Die richtige Antwort ist:',
+      explanation: 'Erklärung:',
+      next: 'Nächste Frage',
+    },
+    listening: {
+      prompt: 'Höre den Text und beantworte die Frage:',
+      playAudio: 'Audio abspielen',
+      replayAudio: 'Nochmal hören',
+      yourAnswer: 'Deine Antwort:',
+      submit: 'Absenden',
+      correct: 'Richtig verstanden!',
+      incorrect: 'Nicht ganz richtig. Der Text war:',
+      transcript: 'Transkript:',
+    },
+    phaseIndicator: {
+      conversation: 'Phase 1/3: Gespräch',
+      grammar: 'Phase 2/3: Grammatik',
+      listening: 'Phase 3/3: Hörverständnis',
+    },
+    evaluating: 'Werte aus...',
   },
 
   // Help / Popovers
