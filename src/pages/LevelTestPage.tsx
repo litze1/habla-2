@@ -310,7 +310,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
       setMessages([tutorMessage]);
       setCurrentTurn(1);
-      speak(response.reply);
+      speak(response.reply, { messageId: tutorMessage.id });
     } catch (err) {
       console.error('Level test start error:', err);
       setError(t(locale, 'levelTest.errors.failed') + (err instanceof Error ? ` ${err.message}` : ''));
@@ -352,7 +352,7 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
 
       setMessages(prev => [...prev, tutorMessage]);
       setCurrentTurn(prev => prev + 1);
-      speak(response.reply);
+      speak(response.reply, { messageId: tutorMessage.id });
 
       if (currentTurn >= CONVERSATION_TURNS - 1) {
         // Move to grammar phase
@@ -429,8 +429,8 @@ export function LevelTestPage({ locale, onComplete, onBack }: LevelTestPageProps
   }, [listeningAnswers, currentListeningIndex]);
 
   const playListeningAudio = useCallback((text: string) => {
-    speak(text, { rate: 0.8 });
-  }, [speak]);
+    speak(text, { rate: 0.8, messageId: `listening-${currentListeningIndex}` });
+  }, [speak, currentListeningIndex]);
 
   const completeLevelTest = async () => {
     setIsProcessing(true);

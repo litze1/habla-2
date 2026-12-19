@@ -166,7 +166,7 @@ export function VocabularyReviewPage({ locale, onBack, setCurrentPage }: Vocabul
           <h3 className="text-3xl font-bold text-gray-900 dark:text-white mb-3 flex items-center justify-center gap-3">
             {currentWord.word}
             <button
-              onClick={() => speak(currentWord.word)}
+              onClick={() => speak(currentWord.word, { messageId: currentWord.id })}
               className="p-2 text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-full transition-colors"
               aria-label="Pronounce"
             >

@@ -176,7 +176,7 @@ export function PhraseLibraryPage({ locale, onBack }: PhraseLibraryPageProps) {
                     </span>
                   </div>
                   <button
-                    onClick={() => speak(phrase.spanish)}
+                    onClick={() => speak(phrase.spanish, { messageId: phrase.id })}
                     className="p-2 text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-full transition-colors"
                     aria-label="Pronounce"
                   >

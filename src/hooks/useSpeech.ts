@@ -4,7 +4,6 @@ import {
   createSpeechInput,
   createSpeechOutput,
   isSpeechRecognitionSupported,
-  isSpeechSynthesisSupported,
   type SpeechInput,
   type SpeechOutput,
   type SpeechOptions,
@@ -181,30 +180,38 @@ export function useSpeechOutput() {
   const [paused, setPaused] = useState(false);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [supported, setSupported] = useState(true);
+  const [ttsError, setTtsError] = useState<SpeechError | null>(null);
+  const [debugLogs, setDebugLogs] = useState<SpeechDebugEvent[]>([]);
   const outputRef = useRef<SpeechOutput | null>(null);
+  // Track spoken message IDs to prevent duplicate speaks
+  const spokenMessageIds = useRef<Set<string>>(new Set());
+  // Track current message ID being spoken
+  const currentMessageIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const supported = isSpeechSynthesisSupported();
-    setSupported(supported);
+    // OpenRouter Fish Audio is always supported when network is available
+    setSupported(true);
+    outputRef.current = createSpeechOutput(settings.openRouterApiKey);
 
-    if (supported) {
-      outputRef.current = createSpeechOutput();
+    if (outputRef.current && 'onError' in outputRef.current) {
+      (outputRef.current as any).onError((err: SpeechError) => {
+        setTtsError(err);
+      });
+    }
 
-      // Voices load async, wait a bit then update
-      const loadVoices = () => {
-        if (outputRef.current) {
-          setVoices(outputRef.current.getVoices());
-        }
-      };
-
-      loadVoices();
-      // Some browsers need a delay
-      setTimeout(loadVoices, 100);
-
-      // Also listen for voiceschanged event
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.onvoiceschanged = loadVoices;
+    const loadVoices = () => {
+      if (outputRef.current) {
+        setVoices(outputRef.current.getVoices());
       }
+    };
+
+    loadVoices();
+    setTimeout(loadVoices, 500);
+
+    if (outputRef.current) {
+      outputRef.current.onDebug((evt) => {
+        setDebugLogs(prev => [...prev.slice(-49), evt]);
+      });
     }
 
     return () => {
@@ -212,10 +219,21 @@ export function useSpeechOutput() {
         outputRef.current.stop();
       }
     };
-  }, []);
+  }, [settings.openRouterApiKey]);
 
-  const speak = useCallback(async (text: string, options?: SpeechOptions) => {
+  const speak = useCallback(async (text: string, options?: SpeechOptions & { messageId?: string }) => {
     if (!outputRef.current || !supported) return;
+
+    // Deduplicate: if we're already speaking this messageId, skip
+    const messageId = options?.messageId;
+    if (messageId && spokenMessageIds.current.has(messageId)) {
+      return;
+    }
+
+    // Stop any current speech before starting new
+    outputRef.current.stop();
+    // Clear the spoken set when starting fresh (optional: keep to prevent re-speak entirely)
+    // spokenMessageIds.current.clear(); // Uncomment if you want to allow re-speak after stop
 
     const mergedOptions: SpeechOptions = {
       lang: settings.spanishVariant,
@@ -223,6 +241,12 @@ export function useSpeechOutput() {
       voice: settings.ttsVoice || undefined,
       ...options,
     };
+
+    // Track this messageId
+    if (messageId) {
+      currentMessageIdRef.current = messageId;
+      spokenMessageIds.current.add(messageId);
+    }
 
     setSpeaking(true);
     setPaused(false);
@@ -232,8 +256,12 @@ export function useSpeechOutput() {
     } catch (err) {
       console.error('TTS error:', err);
     } finally {
-      setSpeaking(false);
-      setPaused(false);
+      // Only reset speaking/paused if this is still the current message
+      if (!messageId || currentMessageIdRef.current === messageId) {
+        setSpeaking(false);
+        setPaused(false);
+        currentMessageIdRef.current = null;
+      }
     }
   }, [settings.spanishVariant, settings.ttsSpeed, settings.ttsVoice, supported]);
 
@@ -242,6 +270,7 @@ export function useSpeechOutput() {
       outputRef.current.stop();
       setSpeaking(false);
       setPaused(false);
+      currentMessageIdRef.current = null;
     }
   }, []);
 
@@ -264,15 +293,22 @@ export function useSpeechOutput() {
     return outputRef.current.getAvailableSpanishVoices();
   }, []);
 
+  const clearDebugLogs = useCallback(() => {
+    setDebugLogs([]);
+  }, []);
+
   return {
     speaking,
     paused,
     voices,
     supported,
+    ttsError,
     speak,
     stop,
     pause,
     resume,
     getSpanishVoices,
+    debugLogs,
+    clearDebugLogs,
   };
 }

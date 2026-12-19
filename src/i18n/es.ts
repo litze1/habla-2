@@ -94,8 +94,11 @@ export const es = {
       voiceLabel: 'Voz',
       speedLabel: 'Velocidad',
       autoPlayLabel: 'Reproducción automática',
-      help: 'Usa SpeechSynthesis del navegador. Elige voz es-MX o es-*. Más lento en A1/A2.',
-      noVoices: 'No se encontraron voces en español. Instala paquetes de voz en ajustes del sistema.',
+      help: 'Usa OpenRouter Fish Audio (gratis: 50 peticiones/día, 1000 tras $10). Elige voz es-MX o es-*. Más lento en A1/A2.',
+      noVoices: 'No se encontraron voces en español.',
+      loadingVoices: 'Cargando voces...',
+      enterApiKeyFirst: 'Por favor, introduce primero la API Key en ajustes de OpenRouter.',
+      apiKeyRequired: 'API Key de OpenRouter requerida para voces TTS.',
     },
     stt: {
       label: 'Reconocimiento de voz (STT)',
@@ -189,6 +192,11 @@ export const es = {
       noSpeech: 'No se detectó voz. Intenta hablar más fuerte.',
       micPermissionHint: 'Por favor, permite el acceso al micrófono en los ajustes del navegador.',
       sttFallbackNotice: 'El reconocimiento de voz falla repetidamente. Usa la entrada de texto.',
+    },
+    ttsError: {
+      title: 'Síntesis de voz no disponible',
+      quotaHint: 'Límite gratis: 50 peticiones/día, 1000 tras $10 de crédito.',
+      retry: 'Repetir audio',
     },
     modelUsed: 'Modelo',
     // Enhanced chat features

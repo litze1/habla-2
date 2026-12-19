@@ -95,7 +95,7 @@ export function OnboardingPage({ locale, onComplete }: OnboardingPageProps) {
       setTtsTestPlaying(false);
     } else {
       setTtsTestPlaying(true);
-      speak(t(locale, 'onboarding.tts.testText'), { rate: settings.ttsSpeed });
+      speak(t(locale, 'onboarding.tts.testText'), { rate: settings.ttsSpeed, messageId: 'onboarding-tts-test' });
       // Stop after a moment
       setTimeout(() => {
         stopTTS();

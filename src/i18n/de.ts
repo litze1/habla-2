@@ -94,8 +94,11 @@ export const de = {
       voiceLabel: 'Stimme',
       speedLabel: 'Geschwindigkeit',
       autoPlayLabel: 'Automatisch abspielen',
-      help: 'Nutzt Browser-SpeechSynthesis. Wähle eine es-MX oder es-Stimme. Langsamer bei A1/A2.',
-      noVoices: 'Keine spanischen Stimmen gefunden. Installiere Sprachpakete in den Systemeinstellungen.',
+      help: 'Nutzt OpenRouter Fish Audio (kostenlos: 50 Anfragen/Tag, 1000 nach $10). Wähle eine es-MX oder es-Stimme. Langsamer bei A1/A2.',
+      noVoices: 'Keine spanischen Stimmen gefunden.',
+      loadingVoices: 'Lade Stimmen...',
+      enterApiKeyFirst: 'Bitte zuerst API-Key in den OpenRouter-Einstellungen eingeben.',
+      apiKeyRequired: 'OpenRouter API-Key erforderlich für TTS-Stimmen.',
     },
     stt: {
       label: 'Spracherkennung (STT)',
@@ -189,6 +192,11 @@ export const de = {
       noSpeech: 'Keine Sprache erkannt. Versuche lauter zu sprechen.',
       micPermissionHint: 'Mikrofon in Browser-Einstellungen bitte erlauben.',
       sttFallbackNotice: 'Spracherkennung schlägt wiederholt fehl. Bitte nutze die Texteingabe.',
+    },
+    ttsError: {
+      title: 'Sprachausgabe nicht verfügbar',
+      quotaHint: 'Kostenloses Limit: 50 Anfragen/Tag, 1000 nach $10 Guthaben.',
+      retry: 'Audio wiederholen',
     },
     modelUsed: 'Modell',
     // Enhanced chat features

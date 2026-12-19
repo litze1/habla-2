@@ -34,7 +34,7 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
 
   const { settings } = useSettings();
   const { tutor } = useTutor();
-  const { speaking, speak } = useSpeechOutput();
+  const { speaking, speak, ttsError } = useSpeechOutput();
   const speech = useSpeechInput(settings.spanishVariant, { debug: settings.speechDebugLog });
   const { supported: sttSupported, listening: isRecording, interimTranscript, fullTranscript, error: speechError, permissionState, debugLogs } = speech;
   const { updateSession } = useStore();
@@ -108,7 +108,7 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
   useEffect(() => {
     const lastTutorMessage = [...messages].reverse().find(m => m.role === 'assistant');
     if (lastTutorMessage && autoPlayEnabled && !speaking && lastTutorMessage.content) {
-      speak(lastTutorMessage.content, { rate: settings.ttsSpeed });
+      speak(lastTutorMessage.content, { rate: settings.ttsSpeed, messageId: lastTutorMessage.id });
     }
   }, [messages, autoPlayEnabled, speaking, speak, settings.ttsSpeed]);
 
@@ -124,7 +124,7 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
       // Auto-play first tutor message if exists
       const firstTutorMsg = session.messages.find(m => m.role === 'assistant');
       if (firstTutorMsg && autoPlayEnabled) {
-        setTimeout(() => speak(firstTutorMsg.content, { rate: settings.ttsSpeed }), 500);
+        setTimeout(() => speak(firstTutorMsg.content, { rate: settings.ttsSpeed, messageId: firstTutorMsg.id }), 500);
       }
     }
   }, [session, autoPlayEnabled, speak, settings.ttsSpeed]);
@@ -173,7 +173,7 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
 
       // Speak the response
       if (autoPlayEnabled) {
-        speak(response.reply, { rate: settings.ttsSpeed });
+        speak(response.reply, { rate: settings.ttsSpeed, messageId: tutorMessage.id });
       }
     } catch (error) {
       console.error('Tutor error:', error);
@@ -323,9 +323,18 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
         )}
 
         {message.modelUsed && (
-          <div className="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
-            <Cpu className="w-3 h-3" />
-            <span>{t(locale, 'chat.modelUsed')}: {message.modelUsed}</span>
+          <div className="flex items-center justify-between text-xs text-gray-400 dark:text-gray-500 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-1">
+              <Cpu className="w-3 h-3" />
+              <span>{t(locale, 'chat.modelUsed')}: {message.modelUsed}</span>
+            </div>
+            <button
+              onClick={() => speak(message.content, { rate: settings.ttsSpeed, messageId: message.id })}
+              className="flex items-center gap-1 text-xs text-primary-600 dark:text-primary-400 hover:underline"
+            >
+              <Volume2 className="w-3 h-3" />
+              <span>{locale === 'de' ? 'Wiederholen' : 'Repetir'}</span>
+            </button>
           </div>
         )}
       </div>
@@ -545,6 +554,39 @@ export function ChatPage({ locale, session, onEndSession, onBack }: ChatPageProp
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* TTS Error Banner */}
+      {ttsError && (
+        <div className="px-4 py-3 bg-amber-50 dark:bg-amber-900/30 border-t border-amber-200 dark:border-amber-800" role="alert">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+                {t(locale, 'chat.ttsError.title')}
+              </p>
+              <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">{ttsError.message}</p>
+              {ttsError.hint && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">{ttsError.hint}</p>
+              )}
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
+                {t(locale, 'chat.ttsError.quotaHint')}
+              </p>
+              <button
+                onClick={() => {
+                  const lastTutorMessage = [...messages].reverse().find(m => m.role === 'assistant');
+                  if (lastTutorMessage) {
+                    speak(lastTutorMessage.content, { rate: settings.ttsSpeed, messageId: lastTutorMessage.id });
+                  }
+                }}
+                className="mt-2 text-xs text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1"
+              >
+                <Volume2 className="w-3 h-3" />
+                <span>{t(locale, 'chat.ttsError.retry')}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

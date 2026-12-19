@@ -20,6 +20,7 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
   const micTest = useSpeechInput(settings.spanishVariant, { debug: true });
 
   const [voices, setVoices] = useState<Array<{name: string, lang: string}>>([]);
+  const [loadingVoices, setLoadingVoices] = useState(false);
   const [testingApi, setTestingApi] = useState(false);
   const [apiTestResult, setApiTestResult] = useState<'success' | 'error' | null>(null);
   const [apiTestError, setApiTestError] = useState('');
@@ -52,17 +53,28 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
     loadFreeModels();
   }, [loadFreeModels]);
 
-  // Load voices
-  useEffect(() => {
-    const loadVoices = () => {
+  // Load OpenRouter TTS voices
+  const loadVoices = useCallback(async () => {
+    if (!settings.openRouterApiKey) {
+      setVoices([]);
+      return;
+    }
+    setLoadingVoices(true);
+    try {
+      // getSpanishVoices will trigger fetch if needed
       const spanishVoices = getSpanishVoices();
       setVoices(spanishVoices.map(v => ({ name: v.name, lang: v.lang })));
-    };
-    loadVoices();
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.onvoiceschanged = loadVoices;
+    } catch (error) {
+      console.error('Failed to load TTS voices:', error);
+      setVoices([]);
+    } finally {
+      setLoadingVoices(false);
     }
-  }, [getSpanishVoices]);
+  }, [getSpanishVoices, settings.openRouterApiKey]);
+
+  useEffect(() => {
+    loadVoices();
+  }, [loadVoices]);
 
   const handleApiKeyTest = async () => {
     if (!settings.openRouterApiKey || !onApiKeyTest) return;
@@ -365,11 +377,22 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
               </label>
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm text-gray-600 dark:text-gray-400 mb-1">{t(locale, 'settings.tts.voiceLabel')}</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-sm text-gray-600 dark:text-gray-400">{t(locale, 'settings.tts.voiceLabel')}</label>
+                    <button
+                      onClick={loadVoices}
+                      disabled={loadingVoices || !settings.openRouterApiKey}
+                      className="text-xs px-2 py-1 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 disabled:opacity-50 flex items-center gap-1"
+                      title={t(locale, 'app.refresh')}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingVoices ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
                   <select
                     value={settings.ttsVoice}
                     onChange={(e) => updateSettings({ ttsVoice: e.target.value })}
                     className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                    disabled={!settings.openRouterApiKey}
                   >
                     <option value="">{t(locale, 'settings.tts.noVoices')}</option>
                     {voices.map((voice, i) => (
@@ -377,7 +400,16 @@ export function SettingsPanel({ locale, onClose, onApiKeyTest }: SettingsPanelPr
                         {voice.name} ({voice.lang})
                       </option>
                     ))}
+                    {voices.length === 0 && settings.openRouterApiKey && (
+                      <option value="" disabled>{loadingVoices ? t(locale, 'app.loading') : t(locale, 'settings.tts.loadingVoices')}</option>
+                    )}
+                    {!settings.openRouterApiKey && (
+                      <option value="" disabled>{t(locale, 'settings.tts.enterApiKeyFirst')}</option>
+                    )}
                   </select>
+                  {!settings.openRouterApiKey && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t(locale, 'settings.tts.apiKeyRequired')}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm text-gray-600 dark:text-gray-400 mb-1">

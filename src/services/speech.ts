@@ -1,4 +1,6 @@
-// Speech interfaces and browser implementations
+// Speech interfaces and implementations
+import { sanitizeText, splitTextIntoChunks } from './tts-utils';
+import { OpenRouterSpeechOutput } from './tts-provider';
 
 export interface SpeechInput {
   start(): Promise<void>;
@@ -21,6 +23,7 @@ export interface SpeechOutput {
   getAvailableSpanishVoices(): VoiceOption[];
   isSpeaking(): boolean;
   isPaused(): boolean;
+  onDebug(callback: (event: SpeechDebugEvent) => void): void;
 }
 
 export interface SpeechOptions {
@@ -295,6 +298,7 @@ export class BrowserSpeechOutput implements SpeechOutput {
   private voices: SpeechSynthesisVoice[] = [];
   private speaking = false;
   private paused = false;
+  private debugCallback: ((event: SpeechDebugEvent) => void) | null = null;
 
   constructor() {
     if ('speechSynthesis' in window) {
@@ -308,6 +312,16 @@ export class BrowserSpeechOutput implements SpeechOutput {
     }
   }
 
+  private emitDebug(event: string, data?: any): void {
+    if (this.debugCallback) {
+      this.debugCallback({
+        event,
+        timestamp: Date.now(),
+        data,
+      });
+    }
+  }
+
   private loadVoices(): void {
     if (this.synth) {
       this.voices = this.synth.getVoices();
@@ -315,8 +329,13 @@ export class BrowserSpeechOutput implements SpeechOutput {
   }
 
   private getVoiceForLang(lang: string): SpeechSynthesisVoice | null {
+    // Prefer local es-MX/es-ES voices
+    let voice = this.voices.find(v => v.localService && v.lang.startsWith('es'));
+
     // Prefer exact match
-    let voice = this.voices.find(v => v.lang === lang);
+    if (!voice) {
+      voice = this.voices.find(v => v.lang === lang);
+    }
 
     // Fallback to language prefix match (e.g., es-MX -> es-*)
     if (!voice) {
@@ -342,44 +361,117 @@ export class BrowserSpeechOutput implements SpeechOutput {
       throw new Error('SpeechSynthesis not available in this browser');
     }
 
-    // Stop any current speech
+    // Stop any current speech before starting new utterance
     this.stop();
 
+    // Sanitize text before speaking
+    const cleanedText = sanitizeText(text);
+    if (!cleanedText) {
+      this.speaking = false;
+      return;
+    }
+
+    // Split into chunks for long text
+    const chunks = splitTextIntoChunks(cleanedText, 200);
+
     return new Promise((resolve, reject) => {
-      const utterance = new SpeechSynthesisUtterance(text);
+      let chunkIndex = 0;
+      let chunkTimeout: ReturnType<typeof setTimeout> | null = null;
+      let settled = false;
 
-      // Set voice
-      const lang = options.lang || 'es-MX';
-      const voice = options.voice
-        ? this.voices.find(v => v.name === options.voice || v.voiceURI === options.voice)
-        : this.getVoiceForLang(lang);
+      const speakNextChunk = () => {
+        if (settled) return;
+        if (chunkIndex >= chunks.length) {
+          this.speaking = false;
+          this.paused = false;
+          settle(resolve);
+          return;
+        }
 
-      if (voice) {
-        utterance.voice = voice;
-      }
+        const chunk = chunks[chunkIndex];
+        this.emitDebug('chunk-start', { index: chunkIndex, total: chunks.length, text: chunk });
 
-      utterance.lang = lang;
-      utterance.rate = options.rate ?? 1.0;
-      utterance.pitch = options.pitch ?? 1.0;
-      utterance.volume = options.volume ?? 1.0;
+        const utterance = new SpeechSynthesisUtterance(chunk);
 
-      // this.currentUtterance = utterance;
-      this.speaking = true;
-      this.paused = false;
+        const lang = options.lang || 'es-MX';
+        const voice = options.voice
+          ? this.voices.find(v => v.name === options.voice || v.voiceURI === options.voice)
+          : this.getVoiceForLang(lang);
 
-      utterance.onend = () => {
-        this.speaking = false;
-        // this.currentUtterance = null;
-        resolve();
+        if (voice) {
+          utterance.voice = voice;
+        }
+
+        utterance.lang = lang;
+        utterance.rate = options.rate ?? 1.0;
+        utterance.pitch = options.pitch ?? 1.0;
+        utterance.volume = options.volume ?? 1.0;
+
+        const handleEnd = () => {
+          if (chunkTimeout) {
+            clearTimeout(chunkTimeout);
+            chunkTimeout = null;
+          }
+          this.emitDebug('chunk-end', { index: chunkIndex, total: chunks.length });
+          chunkIndex++;
+          speakNextChunk();
+        };
+
+        const handleError = (event: SpeechSynthesisErrorEvent) => {
+          if (settled) return;
+          settled = true;
+          if (chunkTimeout) {
+            clearTimeout(chunkTimeout);
+            chunkTimeout = null;
+          }
+          this.speaking = false;
+          this.paused = false;
+          this.emitDebug('error', { error: event.error, chunkIndex });
+          reject(new Error(`SpeechSynthesis error: ${event.error}`));
+        };
+
+        const timeoutFallback = () => {
+          if (settled) return;
+          this.emitDebug('chunk-timeout', { index: chunkIndex, total: chunks.length });
+          chunkIndex++;
+          speakNextChunk();
+        };
+
+        utterance.onend = handleEnd;
+        utterance.onerror = handleError;
+
+        this.speaking = true;
+        this.paused = false;
+
+        // Timeout fallback: if a chunk takes longer than 30s, move on
+        chunkTimeout = setTimeout(timeoutFallback, 30000);
+
+        try {
+          this.synth!.speak(utterance);
+        } catch (err) {
+          if (settled) return;
+          settled = true;
+          if (chunkTimeout) {
+            clearTimeout(chunkTimeout);
+            chunkTimeout = null;
+          }
+          this.speaking = false;
+          this.paused = false;
+          reject(err);
+        }
       };
 
-      utterance.onerror = (event) => {
-        this.speaking = false;
-        // this.currentUtterance = null;
-        reject(new Error(`SpeechSynthesis error: ${event.error}`));
-      };
+      speakNextChunk();
 
-      this.synth!.speak(utterance);
+      const settle = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        if (chunkTimeout) {
+          clearTimeout(chunkTimeout);
+          chunkTimeout = null;
+        }
+        fn();
+      };
     });
   }
 
@@ -388,7 +480,6 @@ export class BrowserSpeechOutput implements SpeechOutput {
       this.synth.cancel();
       this.speaking = false;
       this.paused = false;
-      // this.currentUtterance = null;
     }
   }
 
@@ -404,6 +495,10 @@ export class BrowserSpeechOutput implements SpeechOutput {
       this.synth.resume();
       this.paused = false;
     }
+  }
+
+  onDebug(callback: (event: SpeechDebugEvent) => void): void {
+    this.debugCallback = callback;
   }
 
   getVoices(): VoiceOption[] {
@@ -434,8 +529,12 @@ export function createSpeechInput(lang?: string): SpeechInput {
   return new BrowserSpeechInput(lang);
 }
 
-export function createSpeechOutput(): SpeechOutput {
-  return new BrowserSpeechOutput();
+export function createSpeechOutput(apiKey?: string): SpeechOutput {
+  if (apiKey) {
+    return new OpenRouterSpeechOutput(apiKey);
+  }
+  // Fallback to OpenRouter speech output if apiKey is empty or browser legacy
+  return new OpenRouterSpeechOutput('');
 }
 
 // Feature detection

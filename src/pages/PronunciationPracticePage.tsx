@@ -11,11 +11,11 @@ interface PronunciationPracticePageProps {
 }
 
 const PRACTICE_PHRASES = [
-  { spanish: 'Hola, ¿cómo estás hoy?', german: 'Hallo, wie geht es dir heute?' },
-  { spanish: 'Me gustaría pedir un café con leche, por favor.', german: 'Ich hätte gerne einen Milchkaffee, bitte.' },
-  { spanish: '¿Dónde está la estación de tren más cercana?', german: 'Wo ist der nächste Bahnhof?' },
-  { spanish: 'Estoy aprendiendo español para viajar a España.', german: 'Ich lerne Spanisch, um nach Spanien zu reisen.' },
-  { spanish: 'Muchas gracias por tu ayuda y paciencia.', german: 'Vielen Dank für deine Hilfe und Geduld.' },
+  { id: 'pp1', spanish: 'Hola, ¿cómo estás hoy?', german: 'Hallo, wie geht es dir heute?' },
+  { id: 'pp2', spanish: 'Me gustaría pedir un café con leche, por favor.', german: 'Ich hätte gerne einen Milchkaffee, bitte.' },
+  { id: 'pp3', spanish: '¿Dónde está la estación de tren más cercana?', german: 'Wo ist der nächste Bahnhof?' },
+  { id: 'pp4', spanish: 'Estoy aprendiendo español para viajar a España.', german: 'Ich lerne Spanisch, um nach Spanien zu reisen.' },
+  { id: 'pp5', spanish: 'Muchas gracias por tu ayuda y paciencia.', german: 'Vielen Dank für deine Hilfe und Geduld.' },
 ];
 
 export function PronunciationPracticePage({ locale, onBack }: PronunciationPracticePageProps) {
@@ -76,7 +76,7 @@ export function PronunciationPracticePage({ locale, onBack }: PronunciationPract
             {locale === 'de' ? `Satz ${phraseIndex + 1} von ${PRACTICE_PHRASES.length}` : `Frase ${phraseIndex + 1} de ${PRACTICE_PHRASES.length}`}
           </span>
           <button
-            onClick={() => speechOutput.speak(currentPhrase.spanish)}
+            onClick={() => speechOutput.speak(currentPhrase.spanish, { messageId: currentPhrase.id })}
             className="p-2.5 bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 rounded-full hover:bg-primary-100 dark:hover:bg-primary-900/50 transition-colors"
             title="Anhören"
           >
