@@ -1,7 +1,7 @@
 /**
  * I18n key-coverage guard.
  *
- * Walks every src/**/*.{ts,tsx} file, parses it with the TypeScript compiler
+ * Walks every src/ file, parses it with the TypeScript compiler
  * API and extracts every string literal passed as the 2nd argument of a
  * call named `t`. Any key missing from de.ts or es.ts is reported and fails.
  *

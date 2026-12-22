@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { de } from '../i18n/de';
 import { es } from '../i18n/es';
 import { readFileSync } from 'node:fs';
-import { globSync } from 'node:fs';
+import { globSync } from 'glob';
 import path from 'node:path';
 
 /** Dynamic keys registered as "prefix|variant1|variant2|..." per call site. */
@@ -35,22 +35,6 @@ const dynamicKeys: Array<[string, string[]]> = [
   ]],
 ];
 
-const dynamicPatterns = dynamicKeys.map(([prefix, variants]) =>
-  new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.(.*)$`)
-);
-
-function getStaticKeys(code: string): string[] {
-  // t(locale, 'some.key') and t(locale, `some.key`) — only fully literal keys.
-  const keys: string[] = [];
-  const re = /t\(\s*locale\s*,\s*(['"`])([^'"`]*)\1\s*[,)]|\bt\(\s*[^,]+,\s*(['"`])([^'"`]*)\3\s*[,)]/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(code)) !== null) {
-    const key = m[2] ?? m[4];
-    if (key && !key.includes('${')) keys.push(key);
-  }
-  return keys;
-}
-
 function resolveKey(root: unknown, key: string): boolean {
   let value: any = root;
   for (const k of key.split('.')) {
@@ -62,15 +46,6 @@ function resolveKey(root: unknown, key: string): boolean {
   }
   return typeof value === 'string';
 }
-
-const isDynamic = (key: string): boolean => {
-  const m = key.match(/^(.*)\.\$\{([^}]+)\}$/);
-  if (!m) return false;
-  const [prefix, expr] = [m[1], m[2]];
-  const entry = dynamicKeys.find(([p]) => p === prefix);
-  if (!entry) throw new Error(`Unknown dynamic key prefix "${prefix}" in "${key}" — add its variants to the dynamicKeys table in this test.`);
-  return entry;
-};
 
 function expandDynamic(key: string): string[] | null {
   const m = key.match(/^(.*)\.\$\{([^}]+)\}$/);
@@ -139,12 +114,12 @@ for (const file of files) {
 describe('i18n key coverage', () => {
   it('every de/es key used via t() exists in BOTH locales', () => {
     const problems: string[] = [];
-    for (const file of sources) {
-      for (const key of file.keys) {
+    for (const source of sources) {
+      for (const key of source.keys) {
         const expanded = expandDynamic(key) ?? [key];
         for (const k of expanded) {
-          if (!resolveKey(localeRoot, k)) problems.push(`DE: missing ${k}  (${file.file})`);
-          if (!resolveKey(esRoot, k)) problems.push(`ES: missing ${k}  (${file.file})`);
+          if (!resolveKey(localeRoot, k)) problems.push(`DE: missing ${k}  (${source.file})`);
+          if (!resolveKey(esRoot, k)) problems.push(`ES: missing ${k}  (${source.file})`);
         }
       }
     }
@@ -156,7 +131,7 @@ describe('i18n key coverage', () => {
       while ((m = re.exec(code)) !== null) {
         const key = m[2];
         if (!expandDynamic(key)) {
-          problems.push(`Unregistered dynamic template key "${key}" in ${file.file} — add its variants to the dynamicKeys table.`);
+          problems.push(`Unregistered dynamic template key "${key}" in ${file} — add its variants to the dynamicKeys table.`);
         }
       }
     }
