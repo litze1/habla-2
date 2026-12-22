@@ -209,7 +209,7 @@ export function OnboardingPage({ locale, onComplete }: OnboardingPageProps) {
             <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  {t(locale, 'settings.apiKey')}
+                  {t(locale, 'settings.apiKey.label')}
                   <SettingsHelpIcon helpKey="apiKey" locale={locale} />
                 </label>
                 <div className="relative">
@@ -393,7 +393,7 @@ export function OnboardingPage({ locale, onComplete }: OnboardingPageProps) {
             <div className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700 space-y-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  {t(locale, 'settings.ttsVoice')}
+                  {t(locale, 'settings.tts.voiceLabel')}
                   <SettingsHelpIcon helpKey="tts" locale={locale} />
                 </label>
                 <select
@@ -428,7 +428,7 @@ export function OnboardingPage({ locale, onComplete }: OnboardingPageProps) {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
-                  {t(locale, 'settings.ttsRate')} ({settings.ttsSpeed.toFixed(1)}x)
+                  {t(locale, 'settings.tts.speedLabel')} ({settings.ttsSpeed.toFixed(1)}x)
                   <SettingsHelpIcon helpKey="tts" locale={locale} />
                 </label>
                 <input

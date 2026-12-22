@@ -360,7 +360,7 @@ function App() {
             <div className="p-6 space-y-6 text-sm text-gray-700 dark:text-gray-300">
               <div>
                 <h3 className="font-medium text-gray-900 dark:text-white mb-2">{t(locale, 'app.name')} - {t(locale, 'app.tagline')}</h3>
-                <p className="mb-4">{t(locale, 'onboarding.step1Desc')}</p>
+                <p className="mb-4">{t(locale, 'onboarding.welcome.description')}</p>
               </div>
 
               <div className="space-y-3">
